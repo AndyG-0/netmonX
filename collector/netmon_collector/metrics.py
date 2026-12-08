@@ -149,6 +149,10 @@ class Store:
         with self._lock:
             self._groups.pop((node, group), None)
 
+    def groups_of(self, node: str) -> list[str]:
+        with self._lock:
+            return [g for n, g in self._groups if n == node]
+
     def snapshot(self) -> list[Sample]:
         with self._lock:
             return [s for group in self._groups.values() for s in group]

@@ -81,10 +81,15 @@ NVRAM_KEYS = (
 )
 
 
+# For commands whose run time grows with the router's state (clients, nvram size).
+SLOW_COMMAND_TIMEOUT = 60.0
+
+
 @dataclass(frozen=True)
 class Command:
     name: str
     text: str
+    timeout: float | None = None  # seconds; None: the connection's default
 
 
 def safe_iface(name: str) -> str:
@@ -138,6 +143,7 @@ def wifi_snapshot(radios: list[str], vifs: list[str] = ()) -> Command:
     """
     radio_names = " ".join(safe_iface(i) for i in radios)
     all_names = " ".join(safe_iface(i) for i in [*radios, *vifs])
+    # Two `wl` calls per associated client: a busy node takes a while.
     return Command(
         "wifi_snapshot",
         f"for i in {radio_names}; do "
@@ -150,6 +156,7 @@ def wifi_snapshot(radios: list[str], vifs: list[str] = ()) -> Command:
         "for m in $(wl -i $i assoclist 2>/dev/null | awk '{print $2}'); do "
         'echo "@@sta $i $m"; wl -i $i rssi $m 2>/dev/null; wl -i $i sta_info $m 2>/dev/null; '
         "done; done",
+        timeout=SLOW_COMMAND_TIMEOUT,
     )
 
 
@@ -190,6 +197,7 @@ def config_hash() -> Command:
         "config_hash",
         f"nvram show 2>/dev/null | grep -Ev '{CONFIG_VOLATILE_KEYS}' | sort | md5sum; "
         f"nvram show 2>/dev/null | grep -cEv '{CONFIG_VOLATILE_KEYS}'",
+        timeout=SLOW_COMMAND_TIMEOUT,
     )
 
 

@@ -31,7 +31,7 @@ case $cmd in
       section Unreleased
     fi ;;
   has-unreleased)
-    section Unreleased | grep -qE '^[[:space:]]*[-*] ' ;;
+    grep -qE '^[[:space:]]*[-*] ' < <(section Unreleased) ;;
   release)
     ver=${2:?usage: changelog.sh release VERSION [DATE]}
     date=${3:-$(date +%Y-%m-%d)}

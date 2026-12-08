@@ -62,6 +62,7 @@ class Config:
     mqtt_topic: str = "netmonx"
     mqtt_discovery: bool = True  # Home Assistant discovery configs
     mqtt_devices: str = "named"  # "named" (devices.yml) or "all"
+    watchdog: bool = True  # exit (so the container restarts) when the event loop or a poll loop stops moving
 
     @classmethod
     def from_env(cls) -> Config:
@@ -120,4 +121,5 @@ class Config:
             mqtt_topic=_env("MQTT_TOPIC", "netmonx"),
             mqtt_discovery=_bool("MQTT_DISCOVERY", True),
             mqtt_devices=_env("MQTT_DEVICES", "named"),
+            watchdog=_bool("WATCHDOG", True),
         )

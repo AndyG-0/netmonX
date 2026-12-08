@@ -52,7 +52,7 @@ pick_engine() {
   elif command -v podman-compose >/dev/null 2>&1 && podman-compose version >/dev/null 2>&1; then compose=(podman-compose); engine=podman
   elif command -v podman >/dev/null 2>&1 && command -v uvx >/dev/null 2>&1; then compose=(uvx podman-compose); engine=podman
   else die "need docker compose, or podman + podman-compose (or uv)"; fi
-  command -v podman >/dev/null 2>&1 && [[ $engine == docker ]] && docker --version 2>/dev/null | grep -qi podman && engine=podman
+  command -v podman >/dev/null 2>&1 && [[ $engine == docker ]] && grep -qi podman <<<"$(docker --version 2>/dev/null)" && engine=podman
   compose_base=("${compose[@]}")
   compose+=(-p "$PROJECT" -f docker-compose.yml -f dev/docker-compose.local.yml)
 }
@@ -73,7 +73,7 @@ dev_key() { [[ -f secrets/dev_key ]] || ssh-keygen -q -t ed25519 -N '' -C netmon
 free_port() {  # free_port VAR default
   local var=$1 port=${!1:-$2}
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 \
-     && ! $engine ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}' | grep -q ":$port->"; then
+     && ! grep -q ":$port->" < <($engine ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Ports}}'); then
     info "port $port is in use; $var=$((port + 10000)) for this run"
     port=$((port + 10000))
   fi
@@ -142,6 +142,8 @@ run_collector() {  # run_collector [fake]
   venv
   # Localhost only: containers reach it through the engine's host alias.
   export LISTEN_PORT=${LISTEN_PORT:-9877} LISTEN_ADDR=${LISTEN_ADDR:-127.0.0.1} LOG_LEVEL=${LOG_LEVEL:-INFO}
+  # The watchdog exits a stuck collector so the container restarts; watchfiles here would leave it stopped.
+  export WATCHDOG=${WATCHDOG:-false}
   [[ ${FAST:-} == 1 ]] && export FAST_INTERVAL=5 SLOW_INTERVAL=30
   # Same optional files as the container; device history goes to a git-ignored folder.
   export DEVICES_FILE=${DEVICES_FILE:-$ROOT/config/collector/devices.yml} OUI_FILE=${OUI_FILE:-$ROOT/config/collector/manuf} \

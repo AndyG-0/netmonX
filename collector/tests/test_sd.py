@@ -59,3 +59,13 @@ def test_app_routes_sd_and_metrics():
     assert json.loads(body)[0]["targets"] == ["192.168.50.1:53"]
     st, _ = call(app, "/metrics")
     assert st["st"].startswith("200")
+
+
+def test_healthz_reports_stuck_loops():
+    problems: list[str] = []
+    app = sd.make_app(CollectorRegistry(), {}, health=lambda: problems)
+    st, body = call(app, "/healthz")
+    assert st["st"].startswith("200") and body == b"ok\n"
+    problems.append("10.0.0.1/fast: no progress for 400s (limit 255s)")
+    st, body = call(app, "/healthz")
+    assert st["st"].startswith("503") and b"10.0.0.1/fast" in body

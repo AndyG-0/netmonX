@@ -22,10 +22,13 @@ RUN pip install --no-cache-dir . \
 
 # OpenSSL's ARM CPU feature probe crashes ("Illegal instruction") in some ARM VMs, e.g. podman on Apple
 # Silicon. The collector does little crypto, so plain code paths cost nothing noticeable. Ignored on x86.
+# PYTHONFAULTHANDLER: a crash in native code (OpenSSL, cryptography) still prints a Python traceback.
 ENV COLLECTOR_VERSION=${VERSION} \
-    OPENSSL_armcap=0
+    OPENSSL_armcap=0 \
+    PYTHONFAULTHANDLER=1
 USER collector
 EXPOSE 9877
+# /healthz turns 503 when a poll loop or the event loop stops making progress (see watchdog.py).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9877/metrics', timeout=4)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9877/healthz', timeout=4)" || exit 1
 CMD ["netmon-collector"]
