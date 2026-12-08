@@ -311,3 +311,82 @@ def test_syslog_counts_only_new_lines():
     assert {s.name: s.value for s in out if s and s.name == "asus_syslog_gaps"} == {"asus_syslog_gaps": 1}
     fresh, _, _ = make(FakeConn())
     assert fresh._syslog("") == []  # a node without a readable log exports nothing
+
+
+def test_failed_ping_cancels_the_other_commands():
+    cancelled = []
+
+    class Conn(FakeConn):
+        async def run(self, command):
+            if command.name == "ping":
+                raise OSError("timeout")
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(command.name)
+                raise
+
+    poller, store, _ = make(Conn())
+    asyncio.run(poller._guard("fast", poller.poll_fast, ["fast", "ping"]))
+    assert cancelled == ["fast_snapshot"]
+    assert 'asus_poll_errors_total{loop="fast",node="192.168.50.1"} 1.0' in render(store)
+
+
+def test_forget_removes_everything_the_node_exported():
+    from netmon_collector.watchdog import Heartbeats
+
+    conn = FakeConn()
+    poller, store, _ = make(conn)
+    poller.heartbeats = beats = Heartbeats()
+    poller._watch("fast", 15)
+    asyncio.run(poller._guard("slow", poller.poll_slow, SLOW_GROUPS))
+    asyncio.run(poller._guard("fast", poller.poll_fast, ["fast", "ping"]))
+    assert store.groups_of("192.168.50.1")
+    poller.forget()
+    assert store.groups_of("192.168.50.1") == [] and render(store).strip() == ""
+    assert beats._limits == {}
+
+
+class StubPoller:
+    def __init__(self, host, fail=False):
+        self.host, self.fail, self.forgotten = host, fail, False
+        self.conn = self
+
+    def reset(self):
+        pass
+
+    def forget(self):
+        self.forgotten = True
+
+    async def run(self):
+        if self.fail:
+            raise RuntimeError("boom")
+        await asyncio.sleep(60)
+
+
+def test_mesh_supervisor_follows_the_node_list():
+    from netmon_collector.main import MeshSupervisor
+
+    hosts = ["192.168.50.1", "192.168.50.2", "192.168.50.3"]
+    made: list[StubPoller] = []
+
+    def factory(host):
+        made.append(StubPoller(host, fail=host == "192.168.50.3" and len(made) < 2))
+        return made[-1]
+
+    async def main():
+        sup = MeshSupervisor("192.168.50.1", lambda: hosts, factory)
+        sup.step()
+        assert sorted(sup.pollers) == ["192.168.50.2", "192.168.50.3"]  # never the main router
+        await asyncio.sleep(0)  # .3's first poller dies
+        sup.step()
+        assert made[1].forgotten and sup.pollers["192.168.50.3"][0] is made[2]  # restarted
+        hosts.remove("192.168.50.2")  # node changed IP or left the mesh
+        sup.step()
+        assert made[0].forgotten and list(sup.pollers) == ["192.168.50.3"]
+        await asyncio.sleep(0)
+        assert not sup.pollers["192.168.50.3"][1].done()  # the restarted poller keeps running
+        for _, task in sup.pollers.values():
+            task.cancel()
+
+    asyncio.run(main())

@@ -12,6 +12,7 @@ from . import commands, parsers, presence
 from .metrics import Sample, Store, sample
 from .selfmetrics import SELF
 from .ssh import RouterConnection
+from .watchdog import Heartbeats
 
 log = logging.getLogger(__name__)
 
@@ -455,6 +456,11 @@ FAST_REQUIRED = {
 }
 SLOW_REQUIRED = {"nvram": parsers.parse_kv}
 
+# Most time one poll may take before it is cancelled and counted as failed. A dead router fails fast; this only
+# matters when commands keep timing out one after another. The watchdog allows interval + budget + slack.
+POLL_BUDGET = {"fast": 120.0, "slow": 600.0}
+WATCHDOG_SLACK = 120.0
+
 
 def unparsed_sections(text: str, required: dict) -> list[str]:
     sec = parsers.section_map(text)
@@ -481,6 +487,7 @@ class NodePoller:
         fast_interval: float,
         slow_interval: float,
         ping6_targets: list[str] = (),
+        heartbeats: Heartbeats | None = None,
     ) -> None:
         self.node = node
         self.conn = conn
@@ -514,6 +521,32 @@ class NodePoller:
         self._syslog_gaps = 0
         self._ok: dict[str, bool] = {}
         self.metrics = SELF
+        self.heartbeats = heartbeats
+
+    def _beat_key(self, loop: str) -> str:
+        return f"{self.node}/{loop}"
+
+    def _watch(self, loop: str, interval: float) -> None:
+        if self.heartbeats:
+            self.heartbeats.watch(self._beat_key(loop), interval + POLL_BUDGET[loop] + WATCHDOG_SLACK)
+
+    def _beat(self, loop: str) -> None:
+        """A poll round finished (worked or not): the loop is alive."""
+        if self.heartbeats:
+            self.heartbeats.beat(self._beat_key(loop))
+        self.metrics.loop_heartbeat.labels(self.node, loop).set(time.time())
+
+    def forget(self) -> None:
+        """Remove everything this node exported (it left the mesh or changed IP), and stop watching it."""
+        for group in self.store.groups_of(self.node):
+            self.store.drop(self.node, group)
+        for loop in POLL_BUDGET:
+            if self.heartbeats:
+                self.heartbeats.unwatch(self._beat_key(loop))
+            try:
+                self.metrics.loop_heartbeat.remove(self.node, loop)
+            except KeyError:
+                pass
 
     def _count_unparsed(self, text: str, required: dict) -> None:
         for name in unparsed_sections(text, required):
@@ -535,7 +568,8 @@ class NodePoller:
 
     async def _guard(self, loop: str, fn, groups: list[str]) -> None:
         try:
-            await fn()
+            async with asyncio.timeout(POLL_BUDGET.get(loop)):
+                await fn()
             self._mark(loop, True)
         except Exception as exc:  # keep polling whatever goes wrong
             self._errors[loop] = self._errors.get(loop, 0) + 1
@@ -781,7 +815,7 @@ class NodePoller:
         return out
 
     async def poll_fast(self) -> None:
-        tasks = [self.conn.run(commands.fast_snapshot())]
+        cmds = [commands.fast_snapshot()]
         targets: list[tuple[str, str]] = []
         if self.is_primary:
             if self.isp_hop:
@@ -789,8 +823,14 @@ class NodePoller:
             targets += [(t, "internet") for t in self.ping_targets if t != self.isp_hop]
             if self.ipv6:
                 targets += [(t, "internet_v6") for t in self.ping6_targets]
-            tasks += [self.conn.run(commands.ping(t, self.ping_count)) for t, _ in targets]
-        results = await asyncio.gather(*tasks)
+            cmds += [commands.ping(t, self.ping_count) for t, _ in targets]
+        # A TaskGroup cancels the other commands as soon as one fails, so none outlive the poll.
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tasks = [tg.create_task(self.conn.run(c)) for c in cmds]
+        except* Exception as eg:
+            raise eg.exceptions[0] from None
+        results = [t.result() for t in tasks]
         self._count_unparsed(results[0], FAST_REQUIRED)
         fast = fast_samples(self.node, results[0], self.wan_iface, self.is_primary, self.dual_wan)
         self.store.set(self.node, "fast", fast)
@@ -813,7 +853,10 @@ class NodePoller:
 
     async def run(self) -> None:
         # Slow poll first: it learns the WAN interface and ISP hop the fast poll needs.
+        self._watch("slow", self.slow_interval)
         await self._guard("slow", self.poll_slow, SLOW_GROUPS)
+        self._beat("slow")
+        self._watch("fast", self.fast_interval)
         # If that first try failed, retry soon instead of waiting a full slow interval.
         first_wait = self.slow_interval if self._ok.get("slow") else min(30.0, self.slow_interval)
         await asyncio.gather(
@@ -833,4 +876,5 @@ class NodePoller:
         while True:
             start = loop_clock.time()
             await self._guard(loop, fn, groups)
+            self._beat(loop)
             await asyncio.sleep(max(1.0, interval - (loop_clock.time() - start)))

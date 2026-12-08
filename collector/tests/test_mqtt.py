@@ -128,3 +128,39 @@ def test_client_refused_login():
         return ok, client.connected
 
     assert asyncio.run(main()) == (False, False)
+
+
+class StuckWriter:
+    """A broker that stopped reading: drain() never returns."""
+
+    def __init__(self):
+        self.closed = False
+
+    def write(self, data):
+        pass
+
+    async def drain(self):
+        await asyncio.sleep(60)
+
+    def is_closing(self):
+        return self.closed
+
+    def close(self):
+        self.closed = True
+
+
+def test_stuck_broker_is_dropped_not_waited_on(monkeypatch):
+    monkeypatch.setattr(mqtt, "WRITE_TIMEOUT", 0.05)
+    client = mqtt.MqttClient(mqtt.MqttSettings("127.0.0.1", 1))
+    writer = client._writer = StuckWriter()
+    client._last_read = mqtt.time.monotonic()
+    assert asyncio.run(client.publish([("t", "p")])) is False
+    assert writer.closed and not client.connected
+
+
+def test_silent_broker_is_dropped_on_ping():
+    client = mqtt.MqttClient(mqtt.MqttSettings("127.0.0.1", 1), keepalive=60)
+    writer = client._writer = StuckWriter()
+    client._last_read = mqtt.time.monotonic() - 100  # nothing from the broker for longer than 1.5 x keepalive
+    asyncio.run(client.ping())
+    assert writer.closed and not client.connected

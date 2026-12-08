@@ -29,6 +29,7 @@ from dataclasses import dataclass
 log = logging.getLogger(__name__)
 
 DISCOVERY_PREFIX = "homeassistant"
+WRITE_TIMEOUT = 10.0  # a broker that stops reading must not stall the bridge
 
 
 # --- MQTT 3.1.1 packets (only what a publisher needs) ------------------------
@@ -115,6 +116,7 @@ class MqttClient:
         self._reader_task: asyncio.Task | None = None
         self._next_try = 0.0
         self._last_write = 0.0
+        self._last_read = 0.0
         self.connects = 0  # bumped on each successful connect, so callers can republish everything
 
     @property
@@ -143,32 +145,40 @@ class MqttClient:
             log.warning("MQTT %s:%s: %s", self.s.host, self.s.port, exc or type(exc).__name__)
             return False
         self._writer = writer
-        self._reader_task = asyncio.create_task(self._drain(reader))
+        self._last_read = time.monotonic()
+        self._reader_task = asyncio.create_task(self._drain(reader, writer))
         self.connects += 1
         log.info("MQTT connected to %s:%s", self.s.host, self.s.port)
         self._write(publish_packet(status, "online"))
         return True
 
-    async def _drain(self, reader: asyncio.StreamReader) -> None:
+    async def _drain(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """Read and drop what the broker sends (PINGRESP); notice when it hangs up."""
         try:
             while await reader.read(1024):
-                pass
+                self._last_read = time.monotonic()
         except (OSError, asyncio.IncompleteReadError):
             pass
-        self._drop()
+        if self._writer is writer:  # not a connection we already replaced
+            self._drop()
 
     def _drop(self) -> None:
         if self._writer is not None:
             self._writer.close()
             log.warning("MQTT connection to %s:%s lost", self.s.host, self.s.port)
         self._writer = None
+        if self._reader_task and self._reader_task is not asyncio.current_task():
+            self._reader_task.cancel()
+        self._reader_task = None
         self._next_try = 0.0  # try again right away once
 
     def _write(self, data: bytes) -> None:
         assert self._writer is not None
         self._writer.write(data)
         self._last_write = time.monotonic()
+
+    async def _flush(self) -> None:
+        await asyncio.wait_for(self._writer.drain(), WRITE_TIMEOUT)
 
     async def publish(self, messages: list[tuple[str, str]]) -> bool:
         if not messages:
@@ -178,18 +188,27 @@ class MqttClient:
         try:
             for topic, payload in messages:
                 self._write(publish_packet(topic, payload))
-            await self._writer.drain()
-        except (OSError, AttributeError):
+            await self._flush()
+        except (OSError, AttributeError, TimeoutError):
             self._drop()
             return False
         return True
 
     async def ping(self) -> None:
-        if self.connected and time.monotonic() - self._last_write > self.keepalive / 2:
+        if not self.connected:
+            return
+        now = time.monotonic()
+        # We ping at least every keepalive/2 and the broker answers each one, so silence this long means the
+        # connection is half-open (broker gone without a FIN): drop it and reconnect.
+        if now - self._last_read > self.keepalive * 1.5:
+            log.warning("MQTT broker %s:%s stopped answering", self.s.host, self.s.port)
+            self._drop()
+            return
+        if now - self._last_write > self.keepalive / 2:
             try:
                 self._write(PINGREQ)
-                await self._writer.drain()
-            except (OSError, AttributeError):
+                await self._flush()
+            except (OSError, AttributeError, TimeoutError):
                 self._drop()
 
     async def close(self) -> None:
@@ -197,8 +216,8 @@ class MqttClient:
             try:
                 self._write(publish_packet(f"{self.s.prefix}/status", "offline"))
                 self._write(DISCONNECT)
-                await self._writer.drain()
-            except OSError:
+                await self._flush()
+            except (OSError, TimeoutError):
                 pass
             self._writer.close()
         self._writer = None

@@ -3,6 +3,7 @@
 `/sd/nodes`: the main router, AiMesh nodes and the ISP hop, for a blackbox ICMP job.
 `/sd/dns`: the router's DNS server (dnsmasq), so prometheus.yml needs no hard-coded IP.
 `/sd/clients`: online LAN clients for per-client pings; empty unless LAN_CLIENT_PING is on.
+`/healthz`: 200 "ok" while every loop is making progress, 503 with the reasons when one is stuck.
 
 Format: https://prometheus.io/docs/prometheus/latest/http_sd/
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import threading
 from collections.abc import Callable, Iterable
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
@@ -67,11 +69,23 @@ class _QuietHandler(WSGIRequestHandler):
         pass
 
 
-def make_app(registry, routes: dict[str, Callable[[], list[dict]]]):
+def make_app(
+    registry,
+    routes: dict[str, Callable[[], list[dict]]],
+    health: Callable[[], list[str]] | None = None,
+):
+    """`health` returns what is stuck (empty: healthy); without it /healthz always says ok."""
     metrics = make_wsgi_app(registry)
 
     def app(environ, start_response):
-        route = routes.get(environ.get("PATH_INFO", ""))
+        path = environ.get("PATH_INFO", "")
+        if path == "/healthz":
+            problems = health() if health else []
+            body = ("\n".join(problems) if problems else "ok").encode() + b"\n"
+            status = "503 Service Unavailable" if problems else "200 OK"
+            start_response(status, [("Content-Type", "text/plain"), ("Content-Length", str(len(body)))])
+            return [body]
+        route = routes.get(path)
         if route is None:
             return metrics(environ, start_response)
         body = json.dumps(route()).encode()
@@ -81,10 +95,9 @@ def make_app(registry, routes: dict[str, Callable[[], list[dict]]]):
     return app
 
 
-def serve(app, addr: str, port: int):
-    """Start the HTTP server in a daemon thread; returns the server."""
-    import threading
-
+def serve(app, addr: str, port: int) -> threading.Thread:
+    """Start the HTTP server in a daemon thread; returns the thread (the watchdog checks it stays alive)."""
     httpd = make_server(addr, port, app, server_class=_Server, handler_class=_QuietHandler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    return httpd
+    thread = threading.Thread(target=httpd.serve_forever, name="http", daemon=True)
+    thread.start()
+    return thread

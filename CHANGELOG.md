@@ -48,6 +48,13 @@ under the new version when you cut a release.
 - `iperf3` profile and `scripts/lan-speed.sh` for LAN speed tests, graphed on the Clients dashboard.
 - Publish-only MQTT bridge (WAN state, device presence, Home Assistant discovery), off unless `MQTT_URL` is set.
 - Ethernet port link speed for every node (`asus_port_*`, from the router's diag file), a Router & Mesh panel and two alerts.
+- Collector watchdog: when a poll loop or the event loop stops making progress, it writes a crash report (`crash-*.txt` in the `collector_state` volume, with every thread and task stack) and exits, so the container restarts. `WATCHDOG=false` turns it off.
+- `/healthz` on the collector (the image healthcheck uses it), plus process, GC, event-loop-lag, task-count and per-loop heartbeat metrics.
+- `kill -s USR1` / `USR2` print thread or asyncio task stacks to the collector log, for a live collector.
+- Alerts: *Collector restarted* and *Collector memory high*.
+- `mem_limit: 256m` and `pids_limit: 128` on the collector. `scripts/setup.sh` warns when Podman won't start the containers after a reboot (`podman-restart.service`, linger).
+- README: "When the collector stops".
+- `scripts/diagnose.sh`: one command that collects the collector's state, logs, crash reports, health, metrics, kernel OOM kills and reboot settings into `diagnostics/netmonx-diag-<date>.txt`.
 
 ### Changed
 - `asus_wan_up`, `asus_wan_link_up` and `asus_wan_info` have a `wan` label ("0", and "1" with dual WAN). The WAN-down alert fires only when every WAN is down.
@@ -65,6 +72,13 @@ under the new version when you cut a release.
   (CVE-2026-69247, CVE-2026-69249, bundled OpenSSL) and Debian packages (zlib). `OPENSSL_armcap=0`
   keeps the new OpenSSL from crashing on ARM VMs such as podman on Apple Silicon.
 - Alert summaries never rendered: the rules used `$$labels`, which this Grafana doesn't unescape, so every summary failed with "bad character U+0024". They use `$labels` now.
+- Collector could stay broken until restarted:
+  - an SSH error of an unexpected type kept the broken connection in use;
+  - a late failure on an old SSH connection closed the new one;
+  - the slow Wi-Fi and settings-hash commands hit the 20 s timeout on busy nodes and failed the whole slow poll; they get 60 s now;
+  - a mesh node that changed IP or left kept a poller failing forever (and `asus_up` 0), and a mesh poller that crashed was never restarted;
+  - a stuck MQTT broker connection blocked the bridge, and an old MQTT reader could drop a newer connection.
+- A failed fast-poll command now cancels the other commands of that poll instead of leaving them running.
 - `./dev.sh`: Prometheus couldn't reach the collector's service discovery URLs, so the DNS, LAN ping and per-device ping jobs had no targets in local development.
 - Presence: a wired device that AiMesh reports under a different node no longer counts as a roam.
 - Rootless podman 4.x: speed test uploads capped by slirp4netns (90–650 Mbps on a 1 Gbps line). New `docker-compose.podman.yml` runs Speedtest Tracker on pasta (940 Mbps).

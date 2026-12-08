@@ -145,6 +145,23 @@ else
   warn "Check that SSH is on (LAN only), the port, the user name and the pasted key, then run this again."
 fi
 
+# restart: unless-stopped only brings containers back after a crash. After a reboot, Podman needs its
+# podman-restart service, and rootless Podman also needs linger, or the containers stop when you log out.
+# Only checks; never changes the system.
+if command -v podman >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
+  info "Podman restart after reboot"
+  if [[ $(id -u) -ne 0 ]]; then
+    if [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) != yes ]]; then
+      warn "linger is off: your containers stop when you log out. Fix: sudo loginctl enable-linger $USER"
+    fi
+    systemctl --user is-enabled podman-restart.service >/dev/null 2>&1 \
+      || warn "podman-restart.service is not enabled, so nothing starts after a reboot. Fix: systemctl --user enable podman-restart.service"
+  else
+    systemctl is-enabled podman-restart.service >/dev/null 2>&1 \
+      || warn "podman-restart.service is not enabled, so nothing starts after a reboot. Fix: systemctl enable podman-restart.service"
+  fi
+fi
+
 echo
 info "Done. Start with: docker compose pull && docker compose up -d"
 echo "Grafana: http://$host:$(get_env GRAFANA_PORT) (user $(get_env GRAFANA_ADMIN_USER))"

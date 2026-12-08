@@ -40,6 +40,12 @@ services:
       MQTT_TOPIC: ${MQTT_TOPIC:-netmonx}
       MQTT_DISCOVERY: ${MQTT_DISCOVERY:-true}
       MQTT_DEVICES: ${MQTT_DEVICES:-named}
+      # Exit (and so restart) when a poll loop or the event loop stops making progress.
+      WATCHDOG: ${WATCHDOG:-true}
+    # Normal use is well under 100 MB. A leak ends in an OOM kill of this container only, which restarts it
+    # and shows as OOMKilled=true in `podman inspect`.
+    mem_limit: 256m
+    pids_limit: 128
     # Run as the host user that owns secrets/router_key, so the key can stay chmod 600.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:

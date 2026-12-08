@@ -6,7 +6,7 @@ cumulative over the process lifetime and include a histogram.
 
 from __future__ import annotations
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 from prometheus_client.registry import CollectorRegistry
 
 # Router commands take 0.1 s (fast snapshot) to ~10 s (traceroute through a dead hop).
@@ -40,9 +40,33 @@ class SelfMetrics:
             ["node", "section"],
             registry=None,
         )
+        self.loop_heartbeat = Gauge(
+            "netmonx_collector_poll_loop_heartbeat_timestamp_seconds",
+            "Unix time a poll loop last finished a round, whether the poll worked or not (stuck loop: old).",
+            ["node", "loop"],
+            registry=None,
+        )
+        self.event_loop_lag = Gauge(
+            "netmonx_collector_event_loop_lag_seconds",
+            "How late a 1 s timer fired on the asyncio loop (something blocking the loop: high).",
+            registry=None,
+        )
+        self.asyncio_tasks = Gauge(
+            "netmonx_collector_asyncio_tasks",
+            "asyncio tasks alive (growing without end: a task leak).",
+            registry=None,
+        )
 
     def register(self, registry: CollectorRegistry) -> None:
-        for m in (self.command_seconds, self.command_errors, self.connects, self.parse_failures):
+        for m in (
+            self.command_seconds,
+            self.command_errors,
+            self.connects,
+            self.parse_failures,
+            self.loop_heartbeat,
+            self.event_loop_lag,
+            self.asyncio_tasks,
+        ):
             registry.register(m)
 
 

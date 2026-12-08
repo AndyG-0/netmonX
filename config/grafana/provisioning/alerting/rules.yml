@@ -343,6 +343,58 @@ groups:
           severity: critical
         annotations:
           summary: "The collector has not finished a {{ $labels.loop }} poll in over 5 minutes (or Prometheus cannot scrape it)."
+      - uid: collector-restarted
+        title: Collector restarted
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'changes(process_start_time_seconds{job="asus"}[15m])'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "The collector process restarted (crash, watchdog, out of memory, or an upgrade). See \"When the collector stops\" in the README."
+      - uid: collector-memory-high
+        title: Collector memory high
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'max(process_resident_memory_bytes{job="asus"}) / 1e6'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [200] }
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The collector uses {{ printf "%.0f" $values.A.Value }} MB of memory (limit 256 MB; normal is under 100 MB).'
       - uid: new-device
         title: New device on the network
         condition: C

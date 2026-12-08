@@ -123,7 +123,7 @@ Speedtest Tracker serves its Prometheus metrics only after you enable them:
 
 ### 6. Alerts (optional)
 
-Grafana loads 24 alert rules from `config/grafana/provisioning/alerting/rules.yml`:
+Grafana loads 26 alert rules from `config/grafana/provisioning/alerting/rules.yml`:
 
 | Alert | Fires when |
 |---|---|
@@ -141,6 +141,8 @@ Grafana loads 24 alert rules from `config/grafana/provisioning/alerting/rules.ym
 | WAN IP address changed | the public IP changed (severity `info`) |
 | DHCP pool almost full | leases > 90% of `dhcp_start`..`dhcp_end` for 15 minutes |
 | Collector data stale | no finished poll for 5 minutes, or no data at all |
+| Collector restarted | the collector process started again in the last 15 minutes: a crash, the watchdog, out of memory, or an upgrade |
+| Collector memory high | the collector uses over 200 MB for 10 minutes (its limit is 256 MB) |
 | New device on the network | the collector sees a MAC for the first time (severity `info`) |
 | Firmware update available | the router's own update check found newer firmware (severity `info`) |
 | Router admin open to the internet | `sshd_enable` allows WAN or `misc_http_x` (web UI from WAN) is on (severity `critical`) |
@@ -214,6 +216,65 @@ that file private. Works with docker or podman.
 `scripts/restore.sh backups/netmonx-backup-<date>.tar` replaces the data in those volumes (it asks first; `--yes`
 skips the question). It never overwrites an existing `.env`, router key or `devices.yml`. Before upgrading, take a backup.
 
+### When the collector stops
+
+**What keeps it running.**
+- `restart: unless-stopped` restarts the container whenever the process exits.
+- A **watchdog** thread in the collector checks every 10 s that each poll loop and the asyncio event loop are still making progress. A failing poll counts as progress; only a stuck one doesn't. If a loop is stuck (its interval plus a few minutes, or 60 s for the event loop), the watchdog:
+  1. logs a `CRITICAL` line saying why;
+  2. writes a crash report (`crash-<time>.txt`: the reason, every thread's stack and every asyncio task's stack) to the `collector_state` volume. It keeps the newest 5;
+  3. exits with code 70, so the container restarts.
+
+  Set `WATCHDOG=false` to turn it off.
+- `/healthz` returns 200, or 503 with the stuck loops listed. The image's healthcheck uses it, so `podman ps` shows `unhealthy` for a stuck collector. Podman doesn't restart unhealthy containers by itself; the watchdog does that.
+- `mem_limit: 256m` in `docker-compose.yml`: a leak ends in an OOM kill of the collector alone, which then restarts. Normal use is under 100 MB.
+- **After a reboot**, Podman only starts containers again if `podman-restart.service` is enabled. With rootless Podman, it also needs linger, or the containers stop when you log out. `scripts/setup.sh` warns when either is missing:
+  ```sh
+  sudo loginctl enable-linger "$USER"
+  systemctl --user enable podman-restart.service   # rootful: systemctl enable podman-restart.service
+  ```
+
+**Finding out what happened:** run this on the server, from the netmonX folder:
+
+```sh
+scripts/diagnose.sh            # add --stacks if the collector is up but stale; --since 24h to read less log
+```
+
+It writes `diagnostics/netmonx-diag-<date>.txt`, containing:
+- the container's state, exit code, OOM flag, restart count, limits and health history;
+- warnings and errors from the log, and its last lines;
+- the newest crash report, `/healthz` and the process and loop metrics;
+- kernel OOM kills;
+- whether Podman will start the containers after a reboot.
+
+It only reads. It leaves out the container's environment, so the MQTT password isn't in the report. The log lines still hold LAN IPs and device names, so read the report before sharing it. The same checks by hand (`docker` works the same in place of `podman`):
+
+```sh
+C=$(podman ps -a --format '{{.Names}}' | grep asus-collector)
+podman inspect "$C" --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} finished={{.State.FinishedAt}} restarts={{.RestartCount}} health={{.State.Health.Status}}'
+podman logs --since 72h "$C" 2>&1 | grep -E 'WARNING|ERROR|CRITICAL|Traceback|watchdog' | tail -200
+podman exec "$C" sh -c 'ls -l /var/lib/netmonx/crash-*.txt && cat "$(ls -t /var/lib/netmonx/crash-*.txt | head -1)"'
+journalctl -k --since -3d | grep -iE 'oom|killed process'    # host kernel: OOM kills
+podman info --format '{{.Host.LogDriver}}'                   # journald keeps logs across container recreation; k8s-file does not
+```
+
+| What you see | What it means |
+|---|---|
+| `exit=70` or a `crash-*.txt` file | the watchdog found a stuck loop; the report says which one and where it was waiting |
+| `oom=true` or exit 137 | out of memory; check the *Collector* row and `process_resident_memory_bytes` |
+| `status=exited` and `restarts=0` after a reboot | `podman-restart.service` or linger is missing (above) |
+| `up{job="asus"}` is 0 in Prometheus | the process is gone and nothing restarted it |
+| `up` is 1 but *Collector data stale* fires | a loop is stuck and the watchdog is off or hasn't fired yet |
+| `asus_up` is 0 and the same warning repeats in the logs | the collector is fine, but the router or node keeps failing the poll |
+
+The collector logs a warning at startup when it finds a crash report from the last 24 hours.
+
+**Looking at a running collector** without stopping it:
+- `podman kill -s USR1 "$C"` prints every thread's stack to the log;
+- `podman kill -s USR2 "$C"` prints every asyncio task (what each poller is waiting on).
+
+Useful metrics: `process_resident_memory_bytes`, `process_start_time_seconds`, `process_open_fds`, `netmonx_collector_event_loop_lag_seconds`, `netmonx_collector_asyncio_tasks` (it should stay flat), and `netmonx_collector_poll_loop_heartbeat_timestamp_seconds`, which moves even when polls fail.
+
 ## Notes and caveats
 
 - **ISP hop:** with `ISP_HOP=auto`, the collector pings your WAN gateway. If that gateway is a private IP (the modem is in router mode), it pings the first ISP-side hop from traceroute instead. Some ISPs drop ICMP to their gateway, which looks like 100% loss. In that case, set `ISP_HOP=none` or pick a hop that answers.
@@ -229,7 +290,7 @@ skips the question). It never overwrites an existing `.env`, router key or `devi
 - **Service discovery:** the collector serves Prometheus HTTP SD lists next to `/metrics`: `/sd/nodes` (router, mesh nodes, ISP gateway), `/sd/dns` (the router's DNS) and `/sd/clients`. Prometheus pings the first list with blackbox (`lan_icmp` job), so new mesh nodes need no config edits, and the `dns` job follows `ROUTER_HOST`.
 - **Per-device pings** (opt-in): set `LAN_CLIENT_PING=true` and Prometheus pings every online device on the main LAN once a minute (`lan_clients` job, at most `LAN_CLIENT_PING_MAX`, guest networks skipped). Phones in power-save answer slowly or not at all, so treat their numbers as rough.
 - **"Illegal instruction" on ARM VMs** (podman on Apple Silicon): OpenSSL in `cryptography` probes ARM CPU features that some virtual CPUs misreport. The image sets `OPENSSL_armcap=0`; set it yourself if you run the collector outside the image on such a VM.
-- The collector keeps one SSH session per node and reconnects on failure. If a poll fails, its values are dropped rather than left stale, and `asus_up` goes to 0.
+- The collector keeps one SSH session per node and reconnects after any failed command. If a poll fails, its values are dropped rather than left stale, and `asus_up` goes to 0. A router that is down never restarts the collector; only a collector that stops making progress does (see below).
 
 ## Local development (macOS or Linux)
 
@@ -298,7 +359,7 @@ config/               prometheus, smokeping, blackbox, grafana provisioning + al
 dashboards/           generated Grafana JSON (from scripts/build_dashboards.py)
 scripts/              release.sh, changelog.sh, router-recon.sh, build_dashboards.py, dev-up.sh,
                       backup.sh / restore.sh, setup.sh, digest.py, lan-speed.sh,
-                      update-oui.sh
+                      update-oui.sh, diagnose.sh
 .github/              CI, publish and release workflows, Dependabot
 dev.sh                local dev runner (collector on host, rest in containers)
 dev/                  fake router + dev overrides

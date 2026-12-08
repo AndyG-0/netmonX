@@ -45,6 +45,9 @@ def test_self_metrics_count_commands_and_errors():
         def close(self):
             pass
 
+        def is_closed(self):
+            return False
+
     m = SelfMetrics()
     rc = RouterConnection("10.0.0.1", 22, "admin", "/key", None, metrics=m)
     rc._conn = Conn()
