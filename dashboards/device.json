@@ -25,16 +25,16 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "query_result(max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\"))",
+          "query": "query_result(max by (label, mac) (label_replace(label_join(((max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\")) * on (mac) group_left (ip) topk by (mac) (1, max by (mac, ip) (asus_client_info{ip!=\"\"})) or ((max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\")) unless on (mac) topk by (mac) (1, max by (mac, ip) (asus_client_info{ip!=\"\"})))), \"label\", \" \u00b7 \", \"hostname\", \"ip\"), \"label\", \"$1\", \"label\", \"(.*) \u00b7 \")))",
           "refId": "v"
         },
-        "definition": "query_result(max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\"))",
+        "definition": "query_result(max by (label, mac) (label_replace(label_join(((max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\")) * on (mac) group_left (ip) topk by (mac) (1, max by (mac, ip) (asus_client_info{ip!=\"\"})) or ((max by (hostname, mac) (asus_client_online{hostname!=\"\"}) or label_replace(max by (hostname, mac) (asus_client_online{hostname=\"\"}), \"hostname\", \"unnamed $1\", \"mac\", \"(.*)\")) unless on (mac) topk by (mac) (1, max by (mac, ip) (asus_client_info{ip!=\"\"})))), \"label\", \" \u00b7 \", \"hostname\", \"ip\"), \"label\", \"$1\", \"label\", \"(.*) \u00b7 \")))",
         "refresh": 2,
         "multi": false,
         "includeAll": false,
         "sort": 5,
         "current": {},
-        "regex": "/hostname=\"(?<text>[^\"]*)\",\\s*mac=\"(?<value>[^\"]*)\"/"
+        "regex": "/label=\"(?<text>[^\"]*)\",\\s*mac=\"(?<value>[^\"]*)\"/"
       }
     ]
   },
@@ -583,13 +583,121 @@
       }
     },
     {
-      "type": "row",
-      "title": "Link",
+      "type": "table",
+      "title": "Wired to",
+      "description": "The Ethernet port this device is plugged into, when it's the only device the node's LAN bridge has seen on that port (behind a switch it can't be told apart). Empty for Wi-Fi.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, port) (asus_port_neighbor_info{mac=\"$mac\"}) * on (node, port) group_left max by (node, port) (asus_port_link_speed_mbps)",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "node": true
+            },
+            "renameByName": {
+              "node_name": "Node",
+              "port": "Port",
+              "Value": "Linked at"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linked at"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "Mbits"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "value": null,
+                      "color": "red"
+                    },
+                    {
+                      "value": 100,
+                      "color": "orange"
+                    },
+                    {
+                      "value": 1000,
+                      "color": "green"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
       "id": 9,
-      "collapsed": false,
       "gridPos": {
         "x": 0,
         "y": 8,
+        "w": 24,
+        "h": 4
+      }
+    },
+    {
+      "type": "row",
+      "title": "Link",
+      "id": 10,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 12,
         "w": 24,
         "h": 1
       },
@@ -662,10 +770,10 @@
           "sort": "desc"
         }
       },
-      "id": 10,
+      "id": 11,
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 13,
         "w": 12,
         "h": 9
       }
@@ -729,10 +837,10 @@
           "sort": "desc"
         }
       },
-      "id": 11,
+      "id": 12,
       "gridPos": {
         "x": 12,
-        "y": 9,
+        "y": 13,
         "w": 12,
         "h": 9
       }
@@ -795,10 +903,10 @@
           "sort": "desc"
         }
       },
-      "id": 12,
+      "id": 13,
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 22,
         "w": 12,
         "h": 9
       }
@@ -862,10 +970,10 @@
           "sort": "desc"
         }
       },
-      "id": 13,
+      "id": 14,
       "gridPos": {
         "x": 12,
-        "y": 18,
+        "y": 22,
         "w": 12,
         "h": 9
       }
@@ -873,11 +981,11 @@
     {
       "type": "row",
       "title": "Where and when",
-      "id": 14,
+      "id": 15,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 31,
         "w": 24,
         "h": 1
       },
@@ -950,10 +1058,10 @@
           "placement": "bottom"
         }
       },
-      "id": 15,
+      "id": 16,
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 32,
         "w": 24,
         "h": 4
       }
@@ -1025,10 +1133,10 @@
           "placement": "bottom"
         }
       },
-      "id": 16,
+      "id": 17,
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 36,
         "w": 24,
         "h": 6
       }
@@ -1108,10 +1216,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 17,
+      "id": 18,
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 4
       }
@@ -1166,10 +1274,10 @@
           "sort": "desc"
         }
       },
-      "id": 18,
+      "id": 19,
       "gridPos": {
         "x": 12,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 8
       }

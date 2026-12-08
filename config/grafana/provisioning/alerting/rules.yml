@@ -639,7 +639,11 @@ groups:
             model:
               refId: A
               instant: true
-              expr: 'asus_port_link_speed_mbps{port=~"W.*"} > 0 < 1000 and on (node, port) asus_port_max_speed_mbps >= 1000'
+              # With what's on the port (asus_port_neighbor_info) when the collector knows it.
+              expr: >-
+                (asus_port_link_speed_mbps{port=~"W.*"} > 0 < 1000 and on (node, port) asus_port_max_speed_mbps >= 1000)
+                * on (node, port) group_left (connected) asus_port_neighbor_info
+                or (asus_port_link_speed_mbps{port=~"W.*"} > 0 < 1000 and on (node, port) asus_port_max_speed_mbps >= 1000)
           - refId: C
             datasourceUid: __expr__
             model:
@@ -654,7 +658,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ or $labels.node_name $labels.node }}: the WAN/uplink port {{ $labels.port }} linked at {{ $value }} Mbit/s although it can do 1000 or more. Usually a bad or old (Cat5, 2-pair) cable or a port on the other end that is set to 100 Mbit/s."
+          summary: "{{ or $labels.node_name $labels.node }}: the WAN/uplink port {{ $labels.port }} linked at {{ $value }} Mbit/s although it can do 1000 or more{{ if $labels.connected }} ({{ $labels.connected }}){{ end }}. Usually a bad or old (Cat5, 2-pair) cable or a port on the other end that is set to 100 Mbit/s."
       - uid: port-speed-dropped
         title: Ethernet port linked slower than before
         condition: C
@@ -665,7 +669,11 @@ groups:
             model:
               refId: A
               instant: true
-              expr: 'asus_port_link_speed_mbps > 0 < on (node, port) max_over_time(asus_port_link_speed_mbps[1d])'
+              expr: >-
+                # max by: a node renamed during the day (node_name) would otherwise match twice.
+                (asus_port_link_speed_mbps > 0 < on (node, port) max by (node, port) (max_over_time(asus_port_link_speed_mbps[1d])))
+                * on (node, port) group_left (connected) asus_port_neighbor_info
+                or (asus_port_link_speed_mbps > 0 < on (node, port) max by (node, port) (max_over_time(asus_port_link_speed_mbps[1d])))
           - refId: C
             datasourceUid: __expr__
             model:
@@ -680,4 +688,35 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ or $labels.node_name $labels.node }}: port {{ $labels.port }} is at {{ $value }} Mbit/s, slower than earlier today. A cable that renegotiated down often goes bad soon; reseat or replace it."
+          summary: "{{ or $labels.node_name $labels.node }}: port {{ $labels.port }}{{ if $labels.connected }} ({{ $labels.connected }}){{ end }} is at {{ $value }} Mbit/s, slower than earlier today. A cable that renegotiated down often goes bad soon; reseat or replace it."
+      # One alert per suggestion from config/prometheus/rules/recommendations.yml that has held for an hour.
+      # Uplink ports below gigabit already have their own warning above, so they're left out here.
+      - uid: recommendation
+        title: Recommendation
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # The recorded value means different things per kind (speed, dBm...); the alert only needs "present".
+              expr: >-
+                (netmonx_recommendation{notify="true"}
+                unless netmonx_recommendation{kind="port_below_gigabit", port=~"W.*"}) * 0 + 1
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ or $labels.node_name $labels.node }} {{ $labels.where }}: {{ $labels.problem }}{{ if $labels.suggested }} (suggested channel {{ $labels.suggested }}){{ end }}{{ if $labels.connected }} ({{ $labels.connected }}){{ end }}. {{ $labels.advice }}"

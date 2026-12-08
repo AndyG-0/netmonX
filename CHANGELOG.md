@@ -9,6 +9,21 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+### Added
+- What's plugged into each Ethernet port (`asus_port_neighbor_info`, `asus_port_devices`, from each node's bridge MAC table): a Plugged in column on Router & Mesh, "Wired to" on the Device dashboard, and the device's name in the port alerts.
+- Channel scan from the router's channel picker (`acs_cli2 dump`): overlapping networks and airtime per channel (`asus_wifi_channel_neighbors`, `asus_wifi_channel_obss_percent`, `asus_wifi_channel_free_percent`) and the quietest channel (`asus_wifi_channel_suggested`), with a Channel advice table and per-channel bar charts.
+- Recommendations: `netmonx_recommendation` recording rules (crowded or overlapping channel, busy or noisy radio, port below gigabit, sticky and 2.4 GHz clients), a table on Overview and Router & Mesh, and an info-level "Recommendation" alert. `slow_link_ok` in devices.yml hides devices that only do 100 Mbit/s.
+- Clients: top 10 Wi-Fi devices by download and upload, and a data-use table, over a Period picker (1h to 30d).
+- Clients: a Search box that filters the device tables by IP, name or MAC; the Device picker shows "name · IP" so typing an IP finds the device.
+
+### Changed
+- Router & Mesh: the Channel timeline pages 6 radios at a time and labels them by node and band.
+- Clients: LAN speed tests moved up under Wi-Fi link details; the hint says to run lan-speed.sh when the profile is already on.
+- All devices table: columns in the intended order (Name, IP, Mesh node, ...).
+
+### Fixed
+- "Ethernet port linked slower than before" failed to evaluate after a node's name changed during the day (duplicate series in the 1-day max).
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

@@ -1,0 +1,156 @@
+# Recommendations: things worth changing, as one series per suggestion.
+#
+#   netmonx_recommendation{kind, problem, advice, notify, where, node, node_name, ...} = a number for context
+#
+# The "Recommendations" tables (Overview, Router & Mesh) list them all; the Grafana alert "Recommendation"
+# notifies for the ones with notify="true" once they've held for an hour. Recording-rule labels can't be
+# templated, so `advice` is the same text for every series of a kind; details ride on the series' own labels
+# (suggested channel, the device on a port, the client's name).
+groups:
+  - name: recommendations
+    interval: 1m
+    rules:
+      # The main router's channel scan (acsd) found a channel with clearly fewer neighbouring networks, and the
+      # neighbours use real airtime. Value: how many fewer networks the suggested channel has.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(
+            (
+              asus_wifi_current_channel_neighbors
+              - on (node, iface) group_left (suggested)
+                label_replace(asus_wifi_channel_suggested, "suggested", "$1", "channel", "(.*)")
+            ) >= 3
+            and on (node, iface) avg_over_time(asus_wifi_airtime_percent{stat="obss"}[1h]) > 15,
+          "where", "$1 radio", "band", "(.*)")
+        labels:
+          kind: channel_crowded
+          notify: "true"
+          problem: Crowded Wi-Fi channel
+          advice: >-
+            Neighbouring networks use a lot of this channel's airtime and the suggested channel has far fewer.
+            Set it by hand on the main router (Wireless > General, control channel); AiMesh nodes follow it.
+            On 2.4 GHz also set the width to 20 MHz.
+
+      # 2.4 GHz on a channel other than 1, 6 or 11 overlaps two of them (unless the rule above already covers it).
+      # Value: the current channel.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(
+            (
+              (
+                (asus_wifi_channel != 1 != 6 != 11)
+                and on (node, iface) asus_wifi_radio_info{band="2.4 GHz"}
+                and on (node) asus_router_info{role="primary"}
+              )
+              * on (node, iface) group_left (suggested)
+                label_replace(asus_wifi_channel_suggested, "suggested", "$1", "channel", "(.*)")
+              or
+              (
+                (asus_wifi_channel != 1 != 6 != 11)
+                and on (node, iface) asus_wifi_radio_info{band="2.4 GHz"}
+                and on (node) asus_router_info{role="primary"}
+                unless on (node, iface) asus_wifi_channel_suggested
+              )
+            )
+            unless on (node, iface) netmonx_recommendation{kind="channel_crowded"},
+          "where", "2.4 GHz radio", "iface", ".*")
+        labels:
+          kind: channel_overlap
+          notify: "true"
+          problem: 2.4 GHz channel overlaps its neighbours
+          advice: >-
+            Only channels 1, 6 and 11 don't overlap each other; any other channel shares airtime with networks on
+            two of them. Set the 2.4 GHz control channel to 1, 6 or 11 (the suggested one if shown) and the width
+            to 20 MHz on the main router (Wireless > General).
+
+      # Radio busy more than 70% of the time over the last hour. Value: busy %.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(
+            (100 - max without (stat) (avg_over_time(asus_wifi_airtime_percent{stat="idle"}[1h]))) > 70
+            and on (node, iface) asus_wifi_radio_info,
+          "where", "$1 radio", "iface", "(.*)")
+        labels:
+          kind: airtime_busy
+          notify: "true"
+          problem: Wi-Fi radio busy most of the time
+          advice: >-
+            The channel was busy over 70% of the last hour (your traffic, neighbours and interference). Move
+            heavy devices to 5 GHz or a cable, try a quieter channel, and check Wi-Fi link details for devices
+            with a weak signal or many retries: slow devices use the most airtime.
+
+      # Noise floor high for an hour: something non-Wi-Fi is interfering. Value: average noise in dBm.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(
+            avg_over_time(asus_wifi_noise_dbm[1h]) > -75,
+          "where", "$1 radio", "iface", "(.*)")
+        labels:
+          kind: noise_high
+          notify: "true"
+          problem: High noise floor
+          advice: >-
+            The radio hears a lot of non-Wi-Fi noise (microwave ovens, baby monitors, USB 3 devices or cables near
+            the router). Move the node away from them or try another channel.
+
+      # Ethernet port linked at 10/100 Mbit/s although it can do gigabit, with what's plugged in where known.
+      # devices.yml `slow_link_ok: true` hides devices that only do 100 Mbit/s. Value: link speed in Mbit/s.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(
+            (
+              (
+                (asus_port_link_speed_mbps > 0 < 1000)
+                and on (node, port) (asus_port_max_speed_mbps >= 1000)
+                unless on (node, port) asus_port_neighbor_info{slow_ok="true"}
+              )
+              * on (node, port) group_left (connected) asus_port_neighbor_info
+              or
+              (
+                (asus_port_link_speed_mbps > 0 < 1000)
+                and on (node, port) (asus_port_max_speed_mbps >= 1000)
+                unless on (node, port) asus_port_neighbor_info
+              )
+            ),
+          "where", "port $1", "port", "(.*)")
+        labels:
+          kind: port_below_gigabit
+          notify: "true"
+          problem: Ethernet port below gigabit
+          advice: >-
+            The port can do 1000 Mbit/s but linked slower. Usually a damaged or 2-pair (Cat5, flat) cable, a loose
+            plug, or a device that only does 100 Mbit/s. Reseat or swap the cable; if the device is meant to be
+            slow, add `slow_link_ok: true` for it in devices.yml.
+
+      # Wi-Fi client stuck on a weak link for an hour without roaming. Value: best signal in the hour (dBm).
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(label_replace(
+            max by (node, node_name, mac, hostname) (
+              max_over_time(asus_wifi_client_rssi_dbm[1h]) < -75
+              and on (mac) asus_wifi_client_connected_seconds > 3600
+            ),
+          "where", "$1", "mac", "(.*)"), "where", "$1", "hostname", "(.+)")
+        labels:
+          kind: sticky_client
+          notify: "false"
+          problem: Device stuck on a weak signal
+          advice: >-
+            It held on to a weak link for an hour instead of moving to a closer node. Turn its Wi-Fi off and on,
+            or move it or the node. If it happens a lot, check Roaming Assistant (Wireless > Professional).
+
+      # Device on 2.4 GHz now that has used 5 or 6 GHz before. Value: 1.
+      - record: netmonx_recommendation
+        expr: >-
+          label_replace(label_replace(
+            max by (node, node_name, mac, hostname) (
+              asus_client_info{band="2.4 GHz"} * on (mac) group_left asus_client_5ghz_capable
+            ),
+          "where", "$1", "mac", "(.*)"), "where", "$1", "hostname", "(.+)")
+        labels:
+          kind: on_24_but_5_capable
+          notify: "false"
+          problem: 5 GHz device on 2.4 GHz
+          advice: >-
+            It has used 5 GHz before but is on the slower, more crowded 2.4 GHz band now, usually from distance or
+            band steering. Closer to a node it usually moves back; if not, toggle its Wi-Fi.

@@ -232,6 +232,34 @@ def port_status() -> Command:
     return Command("ports", "cat /tmp/diag_port_status.json 2>/dev/null")
 
 
+def bridge_fdb() -> Command:
+    """The LAN bridge's MAC table: which device MACs were seen on which interface (ports L1.., W0).
+
+    sysfs gives each bridge member's port number (hex); `brctl showmacs` lists MACs by port number (decimal).
+    """
+    return Command(
+        "bridge_fdb",
+        'echo @@brif; for i in /sys/class/net/br0/brif/*; do echo "${i##*/} $(cat $i/port_no)"; done 2>/dev/null; '
+        "echo @@fdb; brctl showmacs br0 2>/dev/null",
+    )
+
+
+def acs_snapshot(radios: list[str]) -> Command:
+    """What the router's channel picker (acsd) saw in its last scan: networks and airtime on every channel.
+
+    `dump` only prints acsd's stored results; it doesn't start a scan or change the channel.
+    Older firmware ships `acs_cli` instead of `acs_cli2`.
+    """
+    names = " ".join(safe_iface(i) for i in radios)
+    return Command(
+        "acs_snapshot",
+        f"for i in {names}; do "
+        'echo "@@acs_bss $i"; acs_cli2 -i $i dump bss 2>/dev/null || acs_cli -i $i dump bss 2>/dev/null; '
+        'echo "@@acs_chanim $i"; acs_cli2 -i $i dump chanim 2>/dev/null || acs_cli -i $i dump chanim 2>/dev/null; '
+        "done",
+    )
+
+
 def clients_snapshot() -> Command:
     """AiMesh's own client list (main router only): every device, wired or Wi-Fi, by node and band."""
     return Command("clients_snapshot", "cat /tmp/clientlist.json 2>/dev/null")

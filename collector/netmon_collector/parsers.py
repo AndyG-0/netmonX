@@ -771,6 +771,7 @@ class Port:
     up: bool
     link_mbps: int
     max_mbps: int
+    ifname: str = ""  # Linux interface behind the port (eth1), to match the bridge's MAC table
 
 
 def parse_port_status(text: str) -> list[Port] | None:
@@ -798,8 +799,131 @@ def parse_port_status(text: str) -> list[Port] | None:
                 link, top = int(p.get("link_rate") or 0), int(p.get("max_rate") or 0)
             except ValueError:
                 continue
-            out.append(Port(node_mac.upper(), name, str(p.get("is_on")) == "1" and link > 0, link, top))
+            ifname = str(p.get("ifname") or "")
+            ifname = ifname if re.fullmatch(r"[A-Za-z0-9._-]{1,15}", ifname) else ""
+            out.append(Port(node_mac.upper(), name, str(p.get("is_on")) == "1" and link > 0, link, top, ifname))
     return out
+
+
+def parse_bridge_fdb(text: str) -> dict[str, list[str]]:
+    """`@@brif` (interface + port_no from sysfs, hex) then `@@fdb` (`brctl showmacs br0`, decimal port numbers).
+
+    Returns interface -> MACs learned on it (upper case, the bridge's own addresses left out).
+    """
+    sec = section_map(text)
+    ports: dict[int, str] = {}
+    for line in sec.get("brif", "").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            try:
+                ports[int(parts[1], 16)] = parts[0]
+            except ValueError:
+                continue
+    out: dict[str, list[str]] = {}
+    for line in sec.get("fdb", "").splitlines():
+        parts = line.split()
+        if len(parts) < 3 or not parts[0].isdigit() or not _MAC_RE.match(parts[1]) or parts[2] != "no":
+            continue
+        iface = ports.get(int(parts[0]))
+        if iface:
+            macs = out.setdefault(iface, [])
+            if parts[1].upper() not in macs:
+                macs.append(parts[1].upper())
+    return out
+
+
+# --- acsd (the router's automatic channel selection) ---------------------------
+
+
+def _chanspec_channel(token: str) -> int | None:
+    """Channel number from a hex chanspec (0x1009 -> 9, 0xd02c -> 44) or a plain number."""
+    try:
+        return int(token, 16) & 0xFF if token.lower().startswith("0x") else int(token)
+    except ValueError:
+        return None
+
+
+def parse_acs_bss(text: str) -> dict[int, int]:
+    """`acs_cli2 -i <radio> dump bss`: channel -> networks using it (as primary or as part of a wider channel)."""
+    out: dict[int, int] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        try:
+            out[int(parts[0])] = sum(int(v) for v in parts[1:])
+        except ValueError:
+            continue
+    return out
+
+
+def parse_acs_chanim(text: str) -> dict[int, dict[str, float]]:
+    """`acs_cli2 -i <radio> dump chanim`: channel -> {"obss": %, "txop": %} from acsd's per-channel samples."""
+    out: dict[int, dict[str, float]] = {}
+    header: list[str] | None = None
+    for line in text.splitlines():
+        cols = line.split()
+        if cols and cols[0] == "chanspec":
+            header = cols
+            continue
+        if not header or len(cols) != len(header):
+            continue
+        ch = _chanspec_channel(cols[0])
+        if ch is None:
+            continue
+        row = {}
+        for k, v in zip(header, cols, strict=False):
+            if k in ("obss", "txop"):
+                try:
+                    row[k] = float(v)
+                except ValueError:
+                    pass
+        if row:
+            out[ch] = row
+    return out
+
+
+def overlapping_networks(band: str, bss: dict[int, int]) -> dict[int, int]:
+    """Networks a radio on each channel would share airtime with.
+
+    2.4 GHz channels are 5 MHz apart but 20 MHz wide, so anything within 4 channels overlaps.
+    On 5 and 6 GHz the counts already include wider neighbours (nExt columns), so it's the channel itself.
+    """
+    if band != "2.4 GHz":
+        return dict(bss)
+    return {ch: sum(n for other, n in bss.items() if abs(other - ch) <= 4) for ch in bss}
+
+
+def suggest_channel(
+    band: str, overlap: dict[int, int], chanim: dict[int, dict[str, float]], current: int | None = None
+) -> tuple[int, int] | None:
+    """(channel, overlapping networks) with the fewest neighbours.
+
+    2.4 GHz only considers 1, 6 and 11, the three channels that don't overlap each other. On a tie the
+    current channel wins (no point moving), then one outside the 5 GHz DFS range (52-144, radar can force
+    those to move), then less neighbour airtime.
+    """
+    candidates = [c for c in overlap if c in (1, 6, 11)] if band == "2.4 GHz" else list(overlap)
+    if not candidates:
+        return None
+    dfs = lambda c: band == "5 GHz" and 52 <= c <= 144  # noqa: E731
+    best = min(candidates, key=lambda c: (overlap[c], c != current, dfs(c), chanim.get(c, {}).get("obss", 0.0), c))
+    return best, overlap[best]
+
+
+def parse_acs_snapshot(text: str) -> dict[str, tuple[dict[int, int], dict[int, dict[str, float]]]]:
+    """Radio interface -> (networks per channel, airtime per channel)."""
+    out: dict[str, tuple[dict[int, int], dict[int, dict[str, float]]]] = {}
+    for header, body in split_sections(text):
+        parts = header.split()
+        if len(parts) != 2 or parts[0] not in ("acs_bss", "acs_chanim"):
+            continue
+        bss, chanim = out.setdefault(parts[1], ({}, {}))
+        if parts[0] == "acs_bss":
+            bss.update(parse_acs_bss(body))
+        else:
+            chanim.update(parse_acs_chanim(body))
+    return {k: v for k, v in out.items() if v[0] or v[1]}
 
 
 # --- syslog ----------------------------------------------------------------

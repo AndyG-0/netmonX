@@ -34,6 +34,8 @@ class FakeConn:
             "syslog": "syslog.txt",
             "ports": "port_status.json",
             "node_aliases": "node_aliases.txt",
+            "bridge_fdb": "bridge_fdb.txt",
+            "acs_snapshot": "acs_snapshot.txt",
         }[command.name]
         return (FIX / name).read_text()
 
@@ -139,6 +141,29 @@ def test_full_cycle_primary():
     assert 'asus_port_link_speed_mbps{node="192.168.50.2",port="L2"} 10.0' in text
     assert 'asus_port_max_speed_mbps{node="192.168.50.4",port="W0"} 2500.0' in text
     assert 'port="U1"' not in text  # USB
+    # What's on each port, from the bridge MAC table: one named device, a mesh node, nothing on L1.
+    assert 'asus_port_devices{node="192.168.50.1",port="L1"} 0.0' in text
+    assert 'asus_port_devices{node="192.168.50.3",port="L1"}' not in text  # mesh nodes report their own
+    assert (
+        'asus_port_neighbor_info{connected="192.168.50.10",mac="00:11:32:AA:00:01",node="192.168.50.1",'
+        'port="L2",slow_ok="false"} 1.0'
+    ) in text
+    assert 'asus_port_devices{node="192.168.50.1",port="L3"} 3.0' in text  # duplicate MAC counted once
+    assert 'connected="mesh node Office (192.168.50.2)",mac="",node="192.168.50.1",port="L3"' in text
+    assert "5E:11:22:33:44:55" not in text.split("asus_port_neighbor_info")[1].split("\n# ")[0]  # Wi-Fi port
+    # Channel scan: 2.4 GHz counts overlapping networks (channel 11 shares with 7-15), 5 GHz the channel itself.
+    lab = 'band="2.4 GHz",channel="11",iface="eth4",node="192.168.50.1",radio="wl0"'
+    assert f"asus_wifi_channel_neighbors{{{lab}}} 4.0" in text
+    assert f"asus_wifi_channel_neighbors{{{lab.replace('channel="11"', 'channel="1"')}}} 16.0" in text
+    assert f"asus_wifi_channel_obss_percent{{{lab}}} 7.0" in text
+    # The fixture radio is on 3 (overlaps 1-7: 23 networks); 11 has the fewest of 1/6/11.
+    radio = 'band="2.4 GHz",iface="eth4",node="192.168.50.1",radio="wl0"'
+    assert f"asus_wifi_current_channel_neighbors{{{radio}}} 23.0" in text
+    assert 'asus_wifi_channel_suggested{band="2.4 GHz",channel="11",iface="eth4"' in text
+    assert 'asus_wifi_current_channel_neighbors{band="5 GHz",iface="eth5"' in text  # on 100 (3 networks)
+    assert 'asus_wifi_channel_suggested{band="5 GHz",channel="100",iface="eth5"' in text
+    assert 'asus_wifi_channel_free_percent{band="5 GHz",channel="104",iface="eth5"' in text
+    assert 'iface="eth6"' not in "".join(line for line in text.splitlines() if "channel_neighbors" in line)
     # Node names from the Asus app: on every series with a node label, and on the client counts.
     text = render(store, names=True)
     assert 'asus_up{node="192.168.50.1",node_name="Main router (192.168.50.1)"} 1.0' in text
@@ -390,3 +415,41 @@ def test_mesh_supervisor_follows_the_node_list():
             task.cancel()
 
     asyncio.run(main())
+
+
+def test_port_device_naming():
+    from netmon_collector import presence
+    from netmon_collector.poller import port_device_samples
+
+    ifn = {"eth1": "L1", "eth2": "L2", "eth3": "L3", "eth4": "L4", "eth0": "W0"}
+    fdb = {
+        "eth1": ["AA:00:00:00:00:01"],
+        "eth2": [f"AA:00:00:00:00:1{i}" for i in range(5)],
+        "eth3": ["AA:00:00:00:00:21", "AA:00:00:00:00:22"],
+        "eth0": ["MA:IN", "NO:D3", "AA:00:00:00:00:31"],
+        "eth4": ["NO:D3", "NO:D4", "AA:00:00:00:00:41"],
+    }
+    meta = {"AA:00:00:00:00:01": presence.DeviceMeta(slow_link_ok=True)}
+    out = [
+        s
+        for s in port_device_samples(
+            "10.0.0.2",
+            ifn,
+            fdb,
+            {"MA:IN": "10.0.0.1", "SE:LF": "10.0.0.2", "NO:D3": "10.0.0.3", "NO:D4": "10.0.0.4"},
+            {"10.0.0.1": "Main router (10.0.0.1)"},
+            {"AA:00:00:00:00:01": "printer", "AA:00:00:00:00:21": "nas"},
+            {"AA:00:00:00:00:22": "10.0.0.50"},
+            meta,
+            "10.0.0.1",
+        )
+        if s.name == "asus_port_neighbor_info"
+    ]
+    got = {dict(s.labels)["port"]: (dict(s.labels)["connected"], dict(s.labels)["slow_ok"]) for s in out}
+    assert got == {
+        "L1": ("printer", "true"),
+        "L2": ("5 devices (a switch or another router)", "false"),
+        "L3": ("10.0.0.50, nas", "false"),
+        "W0": ("uplink to Main router (10.0.0.1)", "false"),
+        "L4": ("mesh nodes 10.0.0.3, 10.0.0.4", "false"),
+    }

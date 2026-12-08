@@ -1,0 +1,125 @@
+# promtool test rules config/prometheus/tests/recommendations_test.yml
+rule_files:
+  - ../rules/recommendations.yml
+evaluation_interval: 1m
+tests:
+  # Main router: 2.4 GHz on 9 with 13 overlapping networks while 11 has 4, neighbours using 40% airtime.
+  # 5 GHz on 44: already the best channel. Living Room: a port at 100 Mbit/s with a known device on it,
+  # one at 10 Mbit/s with nothing learned, and a printer marked slow_link_ok.
+  - interval: 1m
+    input_series:
+      - series: 'asus_router_info{node="r", role="primary"}'
+        values: '1x90'
+      - series: 'asus_wifi_radio_info{node="r", iface="eth4", band="2.4 GHz"}'
+        values: '1x90'
+      - series: 'asus_wifi_radio_info{node="r", iface="eth5", band="5 GHz"}'
+        values: '1x90'
+      - series: 'asus_wifi_channel{node="r", node_name="Main", iface="eth4"}'
+        values: '9x90'
+      - series: 'asus_wifi_channel{node="r", node_name="Main", iface="eth5"}'
+        values: '44x90'
+      - series: 'asus_wifi_current_channel_neighbors{node="r", node_name="Main", iface="eth4", band="2.4 GHz"}'
+        values: '13x90'
+      - series: 'asus_wifi_channel_suggested{node="r", node_name="Main", iface="eth4", band="2.4 GHz", channel="11"}'
+        values: '4x90'
+      - series: 'asus_wifi_current_channel_neighbors{node="r", node_name="Main", iface="eth5", band="5 GHz"}'
+        values: '3x90'
+      - series: 'asus_wifi_channel_suggested{node="r", node_name="Main", iface="eth5", band="5 GHz", channel="44"}'
+        values: '3x90'
+      - series: 'asus_wifi_airtime_percent{node="r", node_name="Main", iface="eth4", stat="obss"}'
+        values: '40x90'
+      - series: 'asus_wifi_airtime_percent{node="r", node_name="Main", iface="eth4", stat="idle"}'
+        values: '20x90'
+      - series: 'asus_wifi_airtime_percent{node="r", node_name="Main", iface="eth5", stat="obss"}'
+        values: '30x90'
+      - series: 'asus_wifi_airtime_percent{node="r", node_name="Main", iface="eth5", stat="idle"}'
+        values: '60x90'
+      - series: 'asus_wifi_noise_dbm{node="r", node_name="Main", iface="eth4"}'
+        values: '-70x90'
+      - series: 'asus_wifi_noise_dbm{node="r", node_name="Main", iface="eth5"}'
+        values: '-92x90'
+      - series: 'asus_port_link_speed_mbps{node="n", node_name="Living", port="L1"}'
+        values: '100x90'
+      - series: 'asus_port_link_speed_mbps{node="n", node_name="Living", port="L2"}'
+        values: '10x90'
+      - series: 'asus_port_link_speed_mbps{node="n", node_name="Living", port="L3"}'
+        values: '100x90'
+      - series: 'asus_port_link_speed_mbps{node="n", node_name="Living", port="W0"}'
+        values: '1000x90'
+      - series: 'asus_port_max_speed_mbps{node="n", node_name="Living", port="L1"}'
+        values: '1000x90'
+      - series: 'asus_port_max_speed_mbps{node="n", node_name="Living", port="L2"}'
+        values: '1000x90'
+      - series: 'asus_port_max_speed_mbps{node="n", node_name="Living", port="L3"}'
+        values: '1000x90'
+      - series: 'asus_port_max_speed_mbps{node="n", node_name="Living", port="W0"}'
+        values: '2500x90'
+      - series: 'asus_port_neighbor_info{node="n", node_name="Living", port="L1", connected="tv", mac="AA", slow_ok="false"}'
+        values: '1x90'
+      - series: 'asus_port_neighbor_info{node="n", node_name="Living", port="L3", connected="printer", mac="BB", slow_ok="true"}'
+        values: '1x90'
+      - series: 'asus_wifi_client_rssi_dbm{node="n", node_name="Living", iface="eth5", mac="CC", hostname="laptop"}'
+        values: '-80x90'
+      - series: 'asus_wifi_client_connected_seconds{node="n", node_name="Living", iface="eth5", mac="CC", hostname="laptop"}'
+        values: '7200x90'
+      - series: 'asus_client_info{node="n", node_name="Living", mac="DD", hostname="", band="2.4 GHz", ip="10.0.0.9"}'
+        values: '1x90'
+      - series: 'asus_client_5ghz_capable{mac="DD"}'
+        values: '1x90'
+    promql_expr_test:
+      - expr: netmonx_recommendation{kind="channel_crowded"}
+        eval_time: 70m
+        exp_samples:
+          - labels: >-
+              netmonx_recommendation{kind="channel_crowded", notify="true", problem="Crowded Wi-Fi channel",
+              advice="Neighbouring networks use a lot of this channel's airtime and the suggested channel has far fewer. Set it by hand on the main router (Wireless > General, control channel); AiMesh nodes follow it. On 2.4 GHz also set the width to 20 MHz.",
+              node="r", node_name="Main", iface="eth4", band="2.4 GHz", suggested="11", where="2.4 GHz radio"}
+            value: 9
+      # Channel 9 overlaps, but the crowded rule already covers that radio.
+      - expr: count(netmonx_recommendation{kind="channel_overlap"}) or vector(0)
+        eval_time: 70m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: max by (where) (netmonx_recommendation{kind="airtime_busy"})
+        eval_time: 70m
+        exp_samples: [{labels: '{where="eth4 radio"}', value: 80}]
+      - expr: max by (where) (netmonx_recommendation{kind="noise_high"})
+        eval_time: 70m
+        exp_samples: [{labels: '{where="eth4 radio"}', value: -70}]
+      # L1 names the TV, L2 has no device learned, L3's printer is fine at 100, W0 is gigabit.
+      - expr: max by (where, connected) (netmonx_recommendation{kind="port_below_gigabit"})
+        eval_time: 70m
+        exp_samples:
+          - {labels: '{where="port L1", connected="tv"}', value: 100}
+          - {labels: '{where="port L2"}', value: 10}
+      - expr: max by (where, notify) (netmonx_recommendation{kind="sticky_client"})
+        eval_time: 70m
+        exp_samples: [{labels: '{where="laptop", notify="false"}', value: -80}]
+      # No name: the MAC stands in.
+      - expr: max by (where) (netmonx_recommendation{kind="on_24_but_5_capable"})
+        eval_time: 70m
+        exp_samples: [{labels: '{where="DD"}', value: 1}]
+
+  # Overlap without crowding, and without a channel scan (older firmware): still flagged, no suggestion.
+  - interval: 1m
+    input_series:
+      - series: 'asus_router_info{node="r", role="primary"}'
+        values: '1x90'
+      - series: 'asus_router_info{node="m", role="mesh"}'
+        values: '1x90'
+      - series: 'asus_wifi_radio_info{node="r", iface="eth4", band="2.4 GHz"}'
+        values: '1x90'
+      - series: 'asus_wifi_radio_info{node="m", iface="eth4", band="2.4 GHz"}'
+        values: '1x90'
+      - series: 'asus_wifi_channel{node="r", node_name="Main", iface="eth4"}'
+        values: '3x90'
+      - series: 'asus_wifi_channel{node="m", node_name="Loft", iface="eth4"}'
+        values: '3x90'
+    promql_expr_test:
+      - expr: netmonx_recommendation{kind="channel_overlap"}
+        eval_time: 10m
+        exp_samples:
+          - labels: >-
+              netmonx_recommendation{kind="channel_overlap", notify="true", problem="2.4 GHz channel overlaps its neighbours",
+              advice="Only channels 1, 6 and 11 don't overlap each other; any other channel shares airtime with networks on two of them. Set the 2.4 GHz control channel to 1, 6 or 11 (the suggested one if shown) and the width to 20 MHz on the main router (Wireless > General).",
+              node="r", node_name="Main", iface="eth4", where="2.4 GHz radio"}
+            value: 3
