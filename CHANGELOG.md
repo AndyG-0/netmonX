@@ -9,6 +9,8 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Added
 - First public release: read-only SSH collector for stock Asuswrt routers and AiMesh nodes,
   Prometheus, Grafana dashboards and alerts, smokeping, blackbox, Speedtest Tracker and NetAlertX.
@@ -83,4 +85,5 @@ under the new version when you cut a release.
 - Presence: a wired device that AiMesh reports under a different node no longer counts as a roam.
 - Rootless podman 4.x: speed test uploads capped by slirp4netns (90–650 Mbps on a 1 Gbps line). New `docker-compose.podman.yml` runs Speedtest Tracker on pasta (940 Mbps).
 
-[Unreleased]: https://github.com/AndyG-0/netmonX/commits/main
+[Unreleased]: https://github.com/AndyG-0/netmonX/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/AndyG-0/netmonX/releases/tag/v0.2.0
