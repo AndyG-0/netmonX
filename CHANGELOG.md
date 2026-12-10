@@ -9,6 +9,8 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 - What's plugged into each Ethernet port (`asus_port_neighbor_info`, `asus_port_devices`, from each node's bridge MAC table): a Plugged in column on Router & Mesh, "Wired to" on the Device dashboard, and the device's name in the port alerts.
 - Channel scan from the router's channel picker (`acs_cli2 dump`): overlapping networks and airtime per channel (`asus_wifi_channel_neighbors`, `asus_wifi_channel_obss_percent`, `asus_wifi_channel_free_percent`) and the quietest channel (`asus_wifi_channel_suggested`), with a Channel advice table and per-channel bar charts.
@@ -100,5 +102,6 @@ under the new version when you cut a release.
 - Presence: a wired device that AiMesh reports under a different node no longer counts as a roam.
 - Rootless podman 4.x: speed test uploads capped by slirp4netns (90–650 Mbps on a 1 Gbps line). New `docker-compose.podman.yml` runs Speedtest Tracker on pasta (940 Mbps).
 
-[Unreleased]: https://github.com/AndyG-0/netmonX/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/AndyG-0/netmonX/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/AndyG-0/netmonX/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AndyG-0/netmonX/releases/tag/v0.2.0
