@@ -38,7 +38,7 @@ To check this yourself, run `nvram show | md5sum` on the router before and after
 
 **Quick way:** after getting the files (step 3), run `scripts/setup.sh`. It asks a few questions, writes `.env`
 (generated Grafana password and Speedtest key), makes `secrets/router_key` and shows the public key to paste into the
-router, checks the login (`nvram get` only) and puts your router and mesh node IPs into `config/smokeping/config.yml`.
+router, checks the login (`nvram get` only) and puts your router and mesh node IPs into `SMOKEPING_LOCAL` in `.env`.
 Then go to step 4. The manual steps below do the same thing.
 
 ### 1. Router SSH (once)
@@ -75,28 +75,34 @@ cd collector && uv venv && uv pip install -e '.[dev]' && .venv/bin/pytest
 
 ### 3. Configure
 
-Get the files: download `netmonx-<version>.tar.gz` from the [latest release](https://github.com/AndyG-0/netmonX/releases/latest) and unpack it, or clone the repo at a release tag (`git clone --branch v0.1.0 https://github.com/AndyG-0/netmonX`). Then:
+netmonX runs from published images (`ghcr.io/andyg-0/netmonx-*`, amd64 and arm64): the dashboards, alert rules and
+Prometheus config are built in, so the server needs only two files. Download them from the
+[latest release](https://github.com/AndyG-0/netmonX/releases/latest) into an empty folder:
 
 ```sh
-cp .env.example .env
+mkdir netmonx && cd netmonx
+curl -fsSLO https://github.com/AndyG-0/netmonX/releases/latest/download/docker-compose.yml
+curl -fsSL -o .env https://github.com/AndyG-0/netmonX/releases/latest/download/env.example
+mkdir -p secrets config/collector     # router key (step 1) and optional device names
 ```
 
+(`scripts/setup.sh` needs a clone of the repository; with only the two files, edit `.env` by hand.)
+
 Edit `.env`:
-- `NETMONX_VERSION`: the collector image version. `.env.example` pins the newest release; `latest` follows stable releases and `edge` follows the main branch.
+- `NETMONX_VERSION`: the image version. `.env.example` pins the newest stable release; see [Release channels](#release-channels).
 - `HOST_UID` / `HOST_GID`: the output of `id -u` / `id -g`. The collector runs as this user so it can read the key.
 - `ROUTER_HOST`, `ROUTER_USER`, `ROUTER_PORT`
 - `GRAFANA_ADMIN_PASSWORD`
 - `SPEEDTEST_APP_KEY`: generate it with `echo "base64:$(openssl rand -base64 32)"`
-- `NETALERTX_URL`, `SPEEDTEST_APP_URL`: the addresses your browser uses to reach this host. They're used for dashboard links.
+- `NETALERTX_URL`, `SPEEDTEST_APP_URL`: the addresses your browser uses to reach this host. Grafana fills them into
+  the dashboard links when it starts. An empty `NETALERTX_URL` leaves the NetAlertX link out.
+- `SMOKEPING_LOCAL`: your router and mesh node IPs, space separated (empty: just `ROUTER_HOST`). After the collector
+  runs, add the ISP hop it found (shown in the Grafana *ISP* dashboard and as `asus_isp_hop_info`).
+  `SMOKEPING_INTERNET` holds the internet targets. Prometheus needs no IPs: the collector tells it the router,
+  nodes and ISP hop to probe.
 - `MESH_SSH=false` if your mesh nodes don't accept the key. They'll still be pinged from the LAN.
-- Remove `netalertx` from `COMPOSE_PROFILES` if you don't want device discovery.
-
-Next, edit `config/smokeping/config.yml`: your router and mesh node IPs. After the collector runs, add the ISP hop it found (shown in the Grafana *ISP* dashboard and as `asus_isp_hop_info`). Prometheus needs no IPs: the collector tells it the router, nodes and ISP hop to probe.
-
-If you changed the URLs in `.env`, rebuild the dashboards:
-```sh
-python3 scripts/build_dashboards.py
-```
+- Remove `netalertx` from `COMPOSE_PROFILES` if you don't want device discovery, or if you run NetAlertX elsewhere
+  (for example rootful, next to rootless podman: two copies would fight over port 20211).
 
 ### 4. Start
 
@@ -105,14 +111,14 @@ docker compose pull
 docker compose up -d
 ```
 
-The collector image comes from `ghcr.io/andyg-0/netmonx-collector` (amd64 and arm64). Nothing is built on the server.
+The images come from `ghcr.io/andyg-0/netmonx-collector`, `-grafana`, `-prometheus` and `-blackbox` (amd64 and
+arm64). Nothing is built on the server.
 
 **Rootless podman 4.x:** start it with `podman-compose -f docker-compose.yml -f docker-compose.podman.yml up -d`
 instead. Podman 4 sends every container's traffic through one `slirp4netns` process, a single-threaded network stack
 that caps speed tests: on a 1 Gbps line, upload came out at 90–650 Mbps instead of 940. The override runs
 Speedtest Tracker on `pasta`, which tests at full speed, and Prometheus scrapes it through port 18765 on the host.
-If you changed `SPEEDTEST_PORT`, change it in `config/prometheus/speedtest/pasta.yml` too. Podman 5 and Docker
-don't need the override.
+This scrape config assumes `SPEEDTEST_PORT=18765`. Podman 5 and Docker don't need the override.
 
 - Grafana: `http://<host>:3000`. The *Overview* dashboard is the home page. *ISP*, *Router & mesh* and *Clients* are in the netmonX folder. *Device* shows one device (signal, link rate, traffic, where it was attached, DHCP lease); click a MAC on *Clients* to open it. *ISP report card* is a printable summary for any time range (uptime, outages, p95 latency, loss, median speed vs. `ISP_PLAN_DOWN`/`ISP_PLAN_UP`), handy as evidence when you call your ISP. *Status* is a compact page for a wall display: open `http://<host>:3000/d/netmonx-status?kiosk`. To show it without logging in, set `GRAFANA_ANONYMOUS=true` in `.env` (anyone who can reach Grafana can then view, not edit).
 - Prometheus targets: `http://<host>:9090/targets`. Every target should be UP. Speedtest stays down until you do step 5.
@@ -177,21 +183,17 @@ so its port isn't flagged.
 
 To get notified:
 
-```sh
-cp config/grafana/provisioning/alerting/contact-points.yml.example \
-   config/grafana/provisioning/alerting/contact-points.yml
-# edit the ntfy topic URL, then:
-docker compose restart grafana
-```
+set `ALERT_NTFY_URL` in `.env` to an [ntfy](https://ntfy.sh) topic (your own server, or a long random topic name:
+anyone who knows a public topic can read it), then `docker compose up -d`. Every alert goes there.
 
 You can also set up email or other contact points in the Grafana UI.
 
 ### 7. Weekly digest (optional)
 
-`scripts/digest.py` sums up the last 7 days in a few lines: uptime and outages, typical and p95 latency, loss,
+The weekly digest sums up the last 7 days in a few lines: uptime and outages, typical and p95 latency, loss,
 median speed (and share of your plan), bufferbloat grade, devices online and new, node reboots and failed router
-logins. Run it by hand to see it (`python3 scripts/digest.py`, with `PROMETHEUS_URL` if Prometheus isn't on
-localhost:9090). To get it on your phone every week, set `NTFY_URL` (an [ntfy](https://ntfy.sh) topic, ideally on
+logins. It runs from the collector image. From a clone you can run it by hand to see it (`python3 scripts/digest.py`,
+with `PROMETHEUS_URL` if Prometheus isn't on localhost:9090). To get it on your phone every week, set `NTFY_URL` (an [ntfy](https://ntfy.sh) topic, ideally on
 your own server or a long random topic name) and add `digest` to `COMPOSE_PROFILES` in `.env`, then
 `docker compose up -d`. `DIGEST_SCHEDULE` sets the time (default `mon 08:00`). Device names are left out unless
 `DIGEST_NAMES=true`.
@@ -219,12 +221,27 @@ publishes; it never subscribes, so nothing on MQTT can make the collector do any
 
 ### Upgrading
 
-1. Read the [release notes](https://github.com/AndyG-0/netmonX/releases). Config or dashboard changes show up there.
-2. If the release changed files in `config/`, `dashboards/` or `docker-compose.yml`, update them (`git pull` / `git checkout v<version>`, or unpack the new bundle over your copy; `.env` and `secrets/` aren't in the bundle).
+1. Read the [release notes](https://github.com/AndyG-0/netmonX/releases). Changes to `docker-compose.yml` or `.env`
+   settings are called out there.
+2. If the release changed `docker-compose.yml`, download the new one (as in step 3) over yours. New `.env` settings
+   are optional unless the notes say otherwise; `env.example` in the release has them all.
 3. Set `NETMONX_VERSION=<version>` in `.env`, then run `docker compose pull && docker compose up -d`.
 4. Check the version: `netmonx_collector_build_info` in Prometheus shows what's running.
 
 To roll back, set the previous version and run the same commands.
+
+### Release channels
+
+`NETMONX_VERSION` picks the tag of all four netmonX images:
+
+- a version such as `0.4.0`: pinned (recommended). Upgrade by changing it.
+- `0.4`: the newest 0.4.x patch release. `latest` (or `stable`): the newest stable release.
+- a release candidate such as `0.5.0-rc.1`, to try a release before it becomes stable.
+- `edge`: the `main` branch, rebuilt every night with upstream updates (Grafana, Prometheus, OS packages). For a
+  test machine: it gets fixes first, and breakage first.
+
+Stable images are never rebuilt in place. Upstream fixes are tested on `edge`, then shipped in a patch release.
+See [RELEASING.md](RELEASING.md) for how updates flow.
 
 ### Backup and restore
 
@@ -334,57 +351,50 @@ FAST=1 ./dev.sh      # poll every 5 s / 30 s and scrape every 5 s, for quick tes
 Notes:
 - Grafana login: `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`. On each start, `dev.sh` resets the admin password to match `.env`, because Grafana only reads that variable on its first start.
 - If a host port is taken, `dev.sh` adds 10000 to it for that run and prints the new port.
-- Local Grafana uses its own copy of the dashboards (`dev/.dashboards`, git-ignored). There, the Speedtest link points at localhost. Optional services from `COMPOSE_PROFILES` in `.env` start too (`iperf3` with the Pushgateway, `digest`). NetAlertX only starts when `dev.sh` runs on Linux: on macOS, host networking means the podman/Docker VM, so its ARP scan can't see your LAN and its port isn't reachable from the Mac. Grafana's own alerts need no extra container; they run inside Grafana (*Alerting → Alert rules*).
+- The netmonX images (Grafana, Prometheus, blackbox) are built from your checkout, so changes to `config/` show up after `./dev.sh containers`. Local Grafana uses its own copy of the dashboards (`dev/.dashboards`, git-ignored, mounted read-only so the image uses it as is). There, the Speedtest link points at localhost. Optional services from `COMPOSE_PROFILES` in `.env` start too (`iperf3` with the Pushgateway, `digest`). NetAlertX only starts when `dev.sh` runs on Linux: on macOS, host networking means the podman/Docker VM, so its ARP scan can't see your LAN and its port isn't reachable from the Mac. Grafana's own alerts need no extra container; they run inside Grafana (*Alerting → Alert rules*).
 - `FAST=1` is for testing only. On the router it means a few more SSH commands per minute; they're still read-only.
 - If `SPEEDTEST_APP_KEY` is empty, `dev.sh` generates it and saves it to `.env`.
 - The dev containers use their own compose project, `netmonx-dev`, so their data is kept apart from a full deployment.
 
-`scripts/dev-up.sh` is still there for testing the **collector image** itself; it builds the image from `collector/` instead of pulling it. It runs the full compose stack, collector included, against the fake router.
+`scripts/dev-up.sh` tests the **images** themselves: it builds all four from this checkout and runs the compose
+stack, collector included, against the fake router (CI's end-to-end job). It uses the compose project name
+`netmonx`, so don't run it on a machine where the real stack runs. `scripts/smoke-test.sh <kind> <image>` starts
+one image on its own and checks it (CI runs it on every image).
 
 The fake router is an Alpine container with dropbear and stubbed `nvram` and `wl` commands. Its traceroute shows only one hop, and it has no `br0`, so "Devices online" stays empty there.
 
 ## CI and releases
 
 GitHub Actions (`.github/workflows/`):
-- **`ci.yml`** runs on every pull request: `./dev.sh check`, an image build with a smoke test and a Trivy scan (fixable HIGH/CRITICAL issues fail it), an end-to-end run against the fake router, and a gitleaks secret scan.
-- **`publish.yml`** runs on pushes to `main` and on version tags. It runs the CI jobs first, then builds the image natively for amd64 and arm64 and pushes it to ghcr.io:
+- **`ci.yml`** runs on every pull request: `./dev.sh check`, each of the four images built, smoke tested
+  (`scripts/smoke-test.sh`) and scanned with Trivy (fixable HIGH/CRITICAL fail the collector; the upstream-based
+  images are reported), an end-to-end run against the fake router, and a gitleaks secret scan. **ci passed** sums
+  them up; it's the check `main` requires.
+- **`publish.yml`** runs on pushes to `main`, nightly, and on version tags. It runs CI first, then builds the four
+  images natively for amd64 and arm64 and pushes them to ghcr.io:
 
   | Trigger | Image tags | Also |
   |---|---|---|
-  | push to `main` | `edge`, `sha-<short>` | |
-  | tag `v1.2.3` | `1.2.3`, `1.2`, `1` (from 1.0.0 on), `latest` | GitHub Release with notes and a deploy bundle |
+  | push to `main`, nightly | `edge`, `edge-<date>`, `sha-<short>` | nightly: fresh base images, no cache |
+  | tag `v1.2.3` | `1.2.3`, `1.2`, `1` (from 1.0.0 on), `latest` and `stable` if it's the highest | GitHub Release with notes, `docker-compose.yml`, `env.example` |
   | tag `v1.3.0-rc.1` | `1.3.0-rc.1` | GitHub prerelease |
+- **`dependabot-automerge.yml`**: Dependabot patch and minor updates merge by themselves once **ci passed** is green.
+- **`stable-scan.yml`**: weekly Trivy scan of the stable images; opens an issue when a patch release is due.
 
-Dependabot opens weekly grouped PRs for actions, Python, Docker and compose image updates.
-
-### Cutting a release
-
-Versions follow [semver](https://semver.org). The version lives in `collector/pyproject.toml`; tags are `vX.Y.Z`.
-
-1. As you work, add notes under `## [Unreleased]` in `CHANGELOG.md`.
-2. On an up-to-date, clean `main` with CI green, run:
-   ```sh
-   ./dev.sh release patch          # 0.1.0 -> 0.1.1   (also: minor, major, or an explicit 1.2.3)
-   ./dev.sh release minor --pre rc # 0.1.1 -> 0.2.0-rc.1
-   ./dev.sh release pre            # 0.2.0-rc.1 -> 0.2.0-rc.2
-   ./dev.sh release --finalize     # 0.2.0-rc.2 -> 0.2.0
-   ./dev.sh release patch --dry-run   # show what would change, change nothing
-   ```
-   The script checks the branch and tree, runs `./dev.sh check`, bumps the version (and `NETMONX_VERSION` in `.env.example` for stable releases), moves the Unreleased notes under the new version, shows the diff, and asks before it commits, tags and pushes.
-3. The tag starts `publish.yml`. It fails before pushing anything if the tag and `pyproject.toml` disagree. The GitHub Release gets the CHANGELOG section, GitHub's list of merged PRs and `netmonx-<version>.tar.gz`.
-
-Prereleases don't touch `CHANGELOG.md`; their notes come from Unreleased, and the final release moves them under its version.
+Dependabot checks image versions daily and Python and Actions weekly. Releases, channels and the update flow are
+in [RELEASING.md](RELEASING.md).
 
 ## Layout
 
 ```
-collector/            asus-collector image (Python 3.12, asyncssh, prometheus-client)
-config/               prometheus, smokeping, blackbox, grafana provisioning + alert rules
-dashboards/           generated Grafana JSON (from scripts/build_dashboards.py)
-scripts/              release.sh, changelog.sh, router-recon.sh, build_dashboards.py, dev-up.sh,
+collector/            netmonx-collector image (Python 3.12, asyncssh, prometheus-client; also the weekly digest)
+images/               netmonx-grafana, netmonx-prometheus, netmonx-blackbox Dockerfiles (built from the repo root)
+config/               prometheus, blackbox, grafana provisioning + alert rules (built into the images)
+dashboards/           generated Grafana JSON templates (from scripts/build_dashboards.py)
+scripts/              release.sh, changelog.sh, router-recon.sh, build_dashboards.py, dev-up.sh, smoke-test.sh,
                       backup.sh / restore.sh, setup.sh, digest.py, lan-speed.sh,
                       update-oui.sh, diagnose.sh
-.github/              CI, publish and release workflows, Dependabot
+.github/              CI, publish, Dependabot auto-merge and stable-scan workflows, Dependabot
 dev.sh                local dev runner (collector on host, rest in containers)
 dev/                  fake router + dev overrides
 docker-compose.podman.yml  rootless podman 4.x override (Speedtest Tracker, iperf3 on pasta)

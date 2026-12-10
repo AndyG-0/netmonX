@@ -1,15 +1,10 @@
-"""scripts/digest.py: weekly digest text, schedule and ntfy request."""
+"""netmon_collector.digest (also scripts/digest.py): weekly digest text, schedule and ntfy request."""
 
-import importlib.util
 import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
-_path = Path(__file__).resolve().parents[2] / "scripts" / "digest.py"
-_spec = importlib.util.spec_from_file_location("digest", _path)
-digest = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(digest)
+from netmon_collector import digest
 
 
 def vec(value, **labels):

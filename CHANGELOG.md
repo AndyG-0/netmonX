@@ -9,6 +9,38 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+**Upgrading from a repository copy:** netmonX now runs from four images, and `docker-compose.yml` no longer
+mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`, then in `.env`:
+- if you edited `config/smokeping/config.yml`, put those hosts in `SMOKEPING_LOCAL` (router, mesh nodes, ISP hop)
+  and `SMOKEPING_INTERNET`;
+- if you used `config/grafana/provisioning/alerting/contact-points.yml` for ntfy, set `ALERT_NTFY_URL` instead;
+- no more `python3 scripts/build_dashboards.py` after changing `NETALERTX_URL` or `SPEEDTEST_APP_URL`: Grafana
+  fills them in when it starts.
+
+### Added
+- Images `netmonx-grafana` (dashboards, alert rules, datasource), `netmonx-prometheus` (scrape config, recording
+  rules) and `netmonx-blackbox` (probe modules), built and tagged with the collector. An install is now
+  `docker-compose.yml` plus `.env`; both are attached to each GitHub Release (`env.example`).
+- Release channels: `edge` is rebuilt every night with fresh base images and upstream updates (plus `edge-<date>`
+  tags), stable releases tag `X.Y.Z`, `X.Y`, `latest` and `stable`, and release candidates `X.Y.Z-rc.N`.
+  `latest`/`stable` move only for the highest stable version. See RELEASING.md.
+- Dependabot checks the images' base versions daily; patch and minor updates merge by themselves once CI passes
+  (majors wait for review). A weekly scan of the stable images opens an issue when a patch release is due.
+- CI builds, smoke tests (`scripts/smoke-test.sh`) and scans all four images, and the end-to-end test runs
+  Prometheus, Grafana, blackbox and smokeping against the fake router. One required check: **ci passed**.
+- `ALERT_NTFY_URL`: send every Grafana alert to an ntfy topic.
+- `SMOKEPING_INTERNET` and `SMOKEPING_LOCAL` set the smokeping targets (`scripts/setup.sh` fills in
+  `SMOKEPING_LOCAL`).
+
+### Changed
+- The committed dashboards are templates: their NetAlertX and Speedtest links are filled in by `netmonx-grafana`
+  at startup, from `.env`. `scripts/build_dashboards.py` no longer reads `.env` (pass `--netalertx-url` and
+  `--speedtest-url` for ready-made dashboards).
+- The weekly digest runs from the collector image (`python3 -m netmon_collector.digest`); `scripts/digest.py`
+  still runs it by hand.
+- `docker-compose.podman.yml` needs no files from the repository (the Prometheus image has a pasta config).
+- `scripts/release.sh` checks that the release commit has the new version before it tags.
+
 ## [0.3.2] - 2026-12-10
 
 ### Fixed

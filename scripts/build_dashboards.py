@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Generate the Grafana dashboards in dashboards/*.json.
 
-Run after changing this file or the URLs in .env:
+Run after changing this file:
     python3 scripts/build_dashboards.py
 
-Environment variables override .env, and --out writes somewhere else (./dev.sh uses both for local links):
-    SPEEDTEST_APP_URL=http://localhost:18765 python3 scripts/build_dashboards.py --out dev/.dashboards
+The committed dashboards are templates: the NetAlertX and Speedtest Tracker links hold the placeholders
+@@NETALERTX_URL@@ and @@SPEEDTEST_APP_URL@@. The netmonx-grafana image fills them in when it starts, from
+NETALERTX_URL and SPEEDTEST_APP_URL in .env (images/grafana/netmonx-entrypoint.sh). Pass real URLs, and
+--out to write somewhere else, for dashboards that are used as they are (./dev.sh does this):
+    python3 scripts/build_dashboards.py --speedtest-url http://localhost:18765 --netalertx-url "" --out dev/.dashboards
+An empty --netalertx-url leaves out the NetAlertX link.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,19 +25,9 @@ PUBLIC_HOSTS = r'host!~"(10|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\..*"'
 SPEED = lambda m: f'speedtest_tracker_{m}'  # noqa: E731  (names from Speedtest Tracker's PrometheusMetricsService)
 
 
-def read_env() -> dict[str, str]:
-    env = {}
-    path = ROOT / ".env"
-    if not path.exists():
-        path = ROOT / ".env.example"
-    for line in path.read_text().splitlines():
-        key, sep, value = line.partition("=")
-        if sep and not key.startswith("#"):
-            env[key.strip()] = value.strip().strip('"').strip("'")
-    for key in ("NETALERTX_URL", "SPEEDTEST_APP_URL"):
-        if key in os.environ:
-            env[key] = os.environ[key]
-    return env
+# Placeholders that images/grafana/netmonx-entrypoint.sh replaces at startup.
+NETALERTX_TOKEN = "@@NETALERTX_URL@@"
+SPEEDTEST_TOKEN = "@@SPEEDTEST_APP_URL@@"
 
 
 # --- panel helpers --------------------------------------------------------
@@ -1243,10 +1236,12 @@ def status(links) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dashboards", help="output folder (default: dashboards/)")
-    out = ap.parse_args().out
-    env = read_env()
-    netalertx = env.get("NETALERTX_URL", "http://localhost:20211")  # empty: no NetAlertX link
-    speedtest = env.get("SPEEDTEST_APP_URL", "http://localhost:18765")
+    ap.add_argument("--netalertx-url", default=NETALERTX_TOKEN,
+                    help="NetAlertX link; empty leaves it out (default: the placeholder)")
+    ap.add_argument("--speedtest-url", default=SPEEDTEST_TOKEN,
+                    help="Speedtest Tracker link; empty leaves it out (default: the placeholder)")
+    args = ap.parse_args()
+    out, netalertx, speedtest = args.out, args.netalertx_url, args.speedtest_url
     links = [{"title": "netmonX", "type": "dashboards", "tags": ["netmonx"], "asDropdown": False,
               "includeVars": False, "keepTime": True}]
     if netalertx:

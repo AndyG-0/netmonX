@@ -92,8 +92,8 @@ prometheus_config() {
 
 # Dashboards with links that work on this machine (Speedtest on localhost; NetAlertX only runs on Linux).
 local_dashboards() {
-  NETALERTX_URL="" SPEEDTEST_APP_URL="http://localhost:$SPEEDTEST_PORT" \
-    python3 scripts/build_dashboards.py --out dev/.dashboards >/dev/null
+  python3 scripts/build_dashboards.py --netalertx-url "" --speedtest-url "http://localhost:$SPEEDTEST_PORT" \
+    --out dev/.dashboards >/dev/null
 }
 
 containers_up() {  # containers_up [fake]
@@ -164,27 +164,23 @@ run_collector() {  # run_collector [fake]
   exec .venv/bin/watchfiles --filter python '.venv/bin/python -m netmon_collector.main' netmon_collector
 }
 
-# A value from .env.example (the committed defaults), ignoring .env.
-example_env() { sed -n "s/^$1=//p" .env.example | head -n1; }
-
 check() {
   venv
   local py=collector/.venv/bin tmp
   info "ruff";            (cd collector && .venv/bin/ruff check . && .venv/bin/ruff format --check .)
   info "pytest";          (cd collector && .venv/bin/pytest -q)
   info "dashboards";      for f in dashboards/*.json; do $py/python -m json.tool "$f" >/dev/null || die "bad JSON: $f"; done
-  # dashboards/ must match the generator, built with the committed (.env.example) URLs.
+  # dashboards/ must match the generator: templates with @@...@@ placeholders for the links, no site URLs.
   tmp=$(mktemp -d)
-  NETALERTX_URL=$(example_env NETALERTX_URL) SPEEDTEST_APP_URL=$(example_env SPEEDTEST_APP_URL) \
-    $py/python scripts/build_dashboards.py --out "$tmp" >/dev/null
+  $py/python scripts/build_dashboards.py --out "$tmp" >/dev/null
   if ! diff -r dashboards "$tmp" >/dev/null; then
     rm -rf "$tmp"
-    die "dashboards/ is out of date: run NETALERTX_URL=$(example_env NETALERTX_URL) SPEEDTEST_APP_URL=$(example_env SPEEDTEST_APP_URL) python3 scripts/build_dashboards.py"
+    die "dashboards/ is out of date: run python3 scripts/build_dashboards.py"
   fi
   rm -rf "$tmp"
   info "shellcheck"
   if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck dev.sh scripts/*.sh dev/fake-router/wl dev/fake-router/nvram dev/fake-router/entrypoint.sh
+    shellcheck dev.sh scripts/*.sh images/grafana/netmonx-entrypoint.sh dev/fake-router/wl dev/fake-router/nvram dev/fake-router/entrypoint.sh
   else echo "  (shellcheck not installed; skipped)"; fi
   info "promtool"
   if command -v promtool >/dev/null 2>&1; then promtool test rules config/prometheus/tests/*.yml >/dev/null

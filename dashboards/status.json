@@ -31,14 +31,14 @@
     {
       "title": "NetAlertX",
       "type": "link",
-      "url": "http://192.168.50.10:20211",
+      "url": "@@NETALERTX_URL@@",
       "targetBlank": true,
       "icon": "external link"
     },
     {
       "title": "Speedtest Tracker",
       "type": "link",
-      "url": "http://192.168.50.10:18765",
+      "url": "@@SPEEDTEST_APP_URL@@",
       "targetBlank": true,
       "icon": "external link"
     }

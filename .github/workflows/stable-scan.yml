@@ -1,0 +1,67 @@
+# Weekly vulnerability scan of the stable images (:latest). Stable tags are never rebuilt in place, so when an
+# upstream fix exists (the fixed version is usually already on edge), this opens or updates one issue asking for a
+# patch release, and closes it once a release has the fixes. See RELEASING.md.
+name: stable scan
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.76.1
+  ISSUE_TITLE: "Stable images have fixable vulnerabilities"
+
+jobs:
+  scan:
+    name: scan :latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Scan
+        run: |
+          total=0
+          {
+            echo "Fixable HIGH and CRITICAL vulnerabilities in the stable (\`:latest\`) images, found by the weekly scan."
+            echo "Fixed versions usually reach \`edge\` within a day (Dependabot, nightly builds); cut a patch release"
+            echo "(\`./dev.sh release patch\`) to bring them to stable."
+            echo
+          } > report.md
+          for i in collector grafana prometheus blackbox; do
+            ref=ghcr.io/andyg-0/netmonx-$i:latest
+            docker run --rm "$TRIVY_IMAGE" image --quiet --format json --severity HIGH,CRITICAL --ignore-unfixed "$ref" > "$i.json"
+            n=$(jq '[.Results[]?.Vulnerabilities[]?] | length' "$i.json")
+            total=$((total + n))
+            echo "$ref: $n"
+            {
+              echo "### \`$ref\`: $n"
+              jq -r '[.Results[]?.Vulnerabilities[]?] | unique_by(.VulnerabilityID + .PkgName)[]
+                | "- \(.Severity) \(.VulnerabilityID) in \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion)"' "$i.json"
+              echo
+            } >> report.md
+          done
+          echo "TOTAL=$total" >> "$GITHUB_ENV"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          number=$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number,title \
+            --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number" | head -n1)
+          if ((TOTAL > 0)); then
+            if [[ -n $number ]]; then
+              gh issue edit "$number" --body-file report.md
+              echo "updated #$number"
+            else
+              gh issue create --title "$ISSUE_TITLE" --body-file report.md
+            fi
+          elif [[ -n $number ]]; then
+            gh issue close "$number" --comment "The latest stable images have no fixable HIGH or CRITICAL vulnerabilities."
+          fi

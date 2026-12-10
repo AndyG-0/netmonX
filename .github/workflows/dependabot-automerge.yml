@@ -1,0 +1,45 @@
+# Dependabot patch and minor updates merge by themselves, but only through GitHub auto-merge: the PR merges when
+# the required "ci passed" check is green (main's ruleset), never before. Majors stay open for a person.
+# Merged updates reach the edge images in the next nightly publish (a merge made with GITHUB_TOKEN doesn't
+# start a push run), and stable users get them in the next release. See RELEASING.md.
+name: dependabot auto-merge
+
+# Once per PR: auto-merge stays on through Dependabot's rebases.
+on:
+  pull_request:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  automerge:
+    name: auto-merge patch and minor
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'AndyG-0/netmonX'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Enable auto-merge
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          echo "update type: $UPDATE"
+          gh pr merge --auto --squash "$PR_URL"
+      - name: Leave majors for review
+        if: steps.meta.outputs.update-type == 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr comment "$PR_URL" --body "Major version update: not merged automatically. Check the upstream release notes, try it on edge or a release candidate, then merge by hand." \
+            || true

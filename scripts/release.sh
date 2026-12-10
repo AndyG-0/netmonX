@@ -143,8 +143,16 @@ fi
 
 # --- commit, tag, push ---------------------------------------------------------
 for f in "${files[@]}"; do cp "$(target "$f")" "$f"; done
+# Some network filesystems keep the old size and mtime for a moment, and git add then misses a same-size change
+# (0.2.0 -> 0.3.0). Refresh the index first, and check the commit before tagging it.
+git update-index -q --really-refresh || true
 git add -- "${files[@]}"
 git commit -q -m "Release $tag"
+for f in "${files[@]}"; do
+  if ! git diff --quiet HEAD -- "$f" || ! cmp -s <(git show "HEAD:$f") "$(target "$f")"; then
+    die "the release commit doesn't have the new $f. Nothing was tagged or pushed. Undo with: git reset --hard HEAD~1"
+  fi
+done
 git tag -a "$tag" -m "netmonX $tag"
 if ! git push -q --atomic origin main "$tag"; then
   echo "release.sh: push failed. The commit and tag are local only. Retry with:" >&2

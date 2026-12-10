@@ -1,0 +1,16 @@
+# Written to /etc/grafana/provisioning/alerting/netmonx-ntfy.yml when ALERT_NTFY_URL is set.
+# Pick a hard-to-guess topic name, or use your own ntfy server: anyone who knows a public topic can read it.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: ntfy
+    receivers:
+      - uid: ntfy
+        type: webhook
+        settings:
+          url: "@@ALERT_NTFY_URL@@"
+          httpMethod: POST
+policies:
+  - orgId: 1
+    receiver: ntfy
+    group_by: [alertname]

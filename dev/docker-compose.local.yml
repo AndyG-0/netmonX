@@ -1,14 +1,23 @@
-# Local dev (./dev.sh): the collector runs on this machine, not in a container.
-# dev.sh writes dev/.prometheus.local.yml, which scrapes the collector on the host.
+# Local dev (./dev.sh): the collector runs on this machine, not in a container, and the netmonX images are
+# built from this checkout. dev.sh writes dev/.prometheus.local.yml, which scrapes the collector on the host.
 services:
   prometheus:
+    build: { context: ., dockerfile: images/prometheus/Dockerfile }
+    image: netmonx-prometheus:dev
     volumes:
       - ./dev/.prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
 
-  # Same dashboards, with links to localhost (dev.sh writes dev/.dashboards).
+  # Same dashboards, with links to localhost (dev.sh writes dev/.dashboards). The image's entrypoint sees the
+  # read-only mount and uses these as they are.
   grafana:
+    build: { context: ., dockerfile: images/grafana/Dockerfile }
+    image: netmonx-grafana:dev
     volumes:
-      - ./dev/.dashboards:/var/lib/grafana/dashboards:ro
+      - ./dev/.dashboards:/var/lib/netmonx/dashboards:ro
+
+  blackbox:
+    build: { context: ., dockerfile: images/blackbox/Dockerfile }
+    image: netmonx-blackbox:dev
 
   # Only started by `./dev.sh fake`. Reached from the host on 127.0.0.1:2222.
   fake-router:

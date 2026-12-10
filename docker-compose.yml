@@ -1,5 +1,8 @@
 # netmonX: home network monitoring for a stock Asus router or mesh.
 # Start: cp .env.example .env (then edit), add secrets/router_key, then `docker compose pull && docker compose up -d`.
+# Everything netmonX adds (collector, dashboards, alert rules, Prometheus and probe config) is built into the
+# ghcr.io/andyg-0/netmonx-* images, so this file and .env are all you need. NETMONX_VERSION in .env picks
+# the release channel: a version such as 0.4.0 (pinned), latest (newest stable) or edge (main, rebuilt nightly).
 name: netmonx
 
 services:
@@ -58,17 +61,17 @@ services:
     image: quay.io/superq/smokeping-prober:v0.12.0
     restart: unless-stopped
     cap_add: [NET_RAW]
-    command: ["--config.file=/etc/smokeping/config.yml"]
-    volumes:
-      - ./config/smokeping/config.yml:/etc/smokeping/config.yml:ro
+    environment:
+      ROUTER_HOST: ${ROUTER_HOST:?set ROUTER_HOST in .env}
+      SMOKEPING_INTERNET: ${SMOKEPING_INTERNET:-1.1.1.1 8.8.8.8 9.9.9.9}
+      SMOKEPING_LOCAL: ${SMOKEPING_LOCAL:-}
+    # Pings SMOKEPING_INTERNET and SMOKEPING_LOCAL (router, mesh nodes, ISP hop; empty: ROUTER_HOST) every second.
+    entrypoint: ["/bin/sh", "-c", "exec /bin/smokeping_prober --privileged $$SMOKEPING_INTERNET $${SMOKEPING_LOCAL:-$$ROUTER_HOST}"]
 
   # DNS lookup time and website reachability.
   blackbox:
-    image: prom/blackbox-exporter:v0.29.0
+    image: ghcr.io/andyg-0/netmonx-blackbox:${NETMONX_VERSION:-latest}
     restart: unless-stopped
-    command: ["--config.file=/etc/blackbox/blackbox.yml"]
-    volumes:
-      - ./config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
 
   # Scheduled speed tests, with its own web UI on :18765.
   speedtest-tracker:
@@ -89,7 +92,7 @@ services:
       - speedtest_data:/config
 
   prometheus:
-    image: prom/prometheus:v3.15.0
+    image: ghcr.io/andyg-0/netmonx-prometheus:${NETMONX_VERSION:-latest}
     restart: unless-stopped
     ports: ["${PROMETHEUS_PORT:-9090}:9090"]
     command:
@@ -97,26 +100,25 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-365d}
     volumes:
-      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./config/prometheus/rules:/etc/prometheus/rules:ro
-      - ./config/prometheus/speedtest/bridge.yml:/etc/prometheus/scrape.d/speedtest.yml:ro
       - prometheus_data:/prometheus
 
+  # Dashboards, alert rules and the Prometheus datasource are built into the image.
   grafana:
-    image: grafana/grafana:13.2.4
+    image: ghcr.io/andyg-0/netmonx-grafana:${NETMONX_VERSION:-latest}
     restart: unless-stopped
     ports: ["${GRAFANA_PORT:-3000}:3000"]
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/overview.json
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
       # Wall display: let anyone on the LAN view (not edit) dashboards without logging in.
       GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-false}
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Links on the dashboards (empty NETALERTX_URL: no NetAlertX link).
+      NETALERTX_URL: ${NETALERTX_URL:-}
+      SPEEDTEST_APP_URL: ${SPEEDTEST_APP_URL:-http://localhost:18765}
+      # Every alert to this ntfy topic (empty: set up contact points in the Grafana UI).
+      ALERT_NTFY_URL: ${ALERT_NTFY_URL:-}
     volumes:
-      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
 
   # LAN throughput test server (COMPOSE_PROFILES=iperf3). Run a client from a laptop with scripts/lan-speed.sh
@@ -137,9 +139,9 @@ services:
 
   # Weekly digest to ntfy (uptime, outages, latency, speed, new devices). Enable with COMPOSE_PROFILES=digest.
   digest:
-    image: python:3.12-alpine3.22
+    image: ghcr.io/andyg-0/netmonx-collector:${NETMONX_VERSION:-latest}
     restart: unless-stopped
-    command: ["python3", "/app/digest.py", "--schedule", "${DIGEST_SCHEDULE:-mon 08:00}"]
+    command: ["python3", "-m", "netmon_collector.digest", "--schedule", "${DIGEST_SCHEDULE:-mon 08:00}"]
     environment:
       TZ: ${TZ:-UTC}
       PROMETHEUS_URL: http://prometheus:9090
@@ -147,8 +149,9 @@ services:
       NTFY_TOKEN: ${NTFY_TOKEN:-}
       DIGEST_DAYS: ${DIGEST_DAYS:-7}
       DIGEST_NAMES: ${DIGEST_NAMES:-false}
-    volumes:
-      - ./scripts/digest.py:/app/digest.py:ro
+    # The collector's healthcheck doesn't apply to the digest.
+    healthcheck:
+      disable: true
     profiles: ["digest"]
 
   # Device discovery and new-device alerts, with its own web UI on :20211.

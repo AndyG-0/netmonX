@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# First-time setup: writes .env, makes the router SSH key, checks the login and fills in the router and mesh
-# node IPs in config/smokeping/config.yml.
+# First-time setup: writes .env, makes the router SSH key, checks the login and puts the router and mesh
+# node IPs in SMOKEPING_LOCAL (.env).
 #
 #   scripts/setup.sh          asks each question (Enter keeps the value in [brackets])
 #   scripts/setup.sh --yes    takes every default without asking (detected values, generated passwords)
@@ -130,15 +130,9 @@ if out=$(ssh "${ssh_opts[@]}" "$ROUTER_USER@$ROUTER_HOST" \
   hosts=$( (echo "${lan:-$ROUTER_HOST}"; tr '<' '\n' <<<"$devices" | awk -F'>' '$2 ~ /^[0-9.]+$/ {print $2}') \
            | awk '!seen[$0]++')
   echo "router and mesh nodes: $(tr '\n' ' ' <<<"$hosts")"
-  conf=config/smokeping/config.yml
-  if grep -q '# main router and AiMesh nodes' "$conf"; then
-    tmp=$(mktemp "$conf.XXXX")
-    if awk -v hosts="$(paste -sd, - <<<"$hosts")" '
-      /# main router and AiMesh nodes/ { print; n = split(hosts, h, ","); for (i = 1; i <= n; i++) print "      - " h[i]; skip = 1; next }
-      skip && /^      - / { next }
-      { skip = 0; print }' "$conf" > "$tmp"; then chmod 644 "$tmp" && mv "$tmp" "$conf" && echo "updated $conf"
-    else rm -f "$tmp"; warn "could not update $conf; add the IPs above by hand"; fi
-  fi
+  # Smokeping pings these every second (plus SMOKEPING_INTERNET).
+  set_env SMOKEPING_LOCAL "$(paste -sd' ' - <<<"$hosts")"
+  echo "SMOKEPING_LOCAL=$(get_env SMOKEPING_LOCAL) in .env"
 else
   warn "SSH login failed:"
   printf "   %s\n" "$out" >&2
