@@ -11,7 +11,10 @@ It shows:
 - Speed test history
 - DNS lookup time (router vs 1.1.1.1 vs 8.8.8.8) and website reachability
 - Health of the router and each mesh node: CPU, memory, temperature, conntrack, uptime and reboots
-- Every device on the mesh: which node it's on, wired or Wi-Fi, band, SSID (including guest networks) and signal strength. Also link rates, DHCP leases and new-device alerts (NetAlertX)
+- Every device on the mesh: which node it's on, wired or Wi-Fi, band, SSID (including guest networks) and signal strength. Also link rates, DHCP leases and new-device alerts (NetAlertX). A Search box finds a device by IP, name or MAC
+- The top 10 Wi-Fi devices by download and upload over a period you pick (1 hour to 30 days)
+- Every Ethernet port's link speed and what's plugged into it
+- Recommendations: a crowded or overlapping Wi-Fi channel (with the quietest channel from the router's own scan), busy or noisy radios, ports below gigabit, devices stuck on a weak signal or on 2.4 GHz
 - Alerts (Grafana → ntfy or email) for WAN down, packet loss, high latency, an unreachable node, slow speed tests, reboots, heat, a full connection table or DHCP pool, low memory, a new WAN IP, new devices and devices you care about going offline
 
 | Service | What it does | Port |
@@ -27,7 +30,7 @@ It shows:
 ## What the collector does on your router
 
 Nothing changes. The collector can only send the fixed set of commands in
-`collector/netmon_collector/commands.py`: `cat` of `/proc` files and the router's client list (`/tmp/clientlist.json`), `tail` of the router log (`/tmp/syslog.log`, only event counts leave the collector), `nvram get`, `nvram show` piped into `md5sum` (only the hash leaves the router), `ping`, `traceroute`, `wg show` (public keys only) and `wl` status queries. Every input (IPs, interface names) is validated before it reaches a command. The collector never runs `nvram set`/`commit`, never writes to `/jffs` and installs nothing. A test enforces this (`test_commands_are_read_only`).
+`collector/netmon_collector/commands.py`: `cat` of `/proc` files and the router's client list (`/tmp/clientlist.json`), `tail` of the router log (`/tmp/syslog.log`, only event counts leave the collector), the LAN bridge's MAC table (`brctl showmacs br0`), the channel picker's stored scan results (`acs_cli2 dump`; it doesn't start a scan), `nvram get`, `nvram show` piped into `md5sum` (only the hash leaves the router), `ping`, `traceroute`, `wg show` (public keys only) and `wl` status queries. Every input (IPs, interface names) is validated before it reaches a command. The collector never runs `nvram set`/`commit`, never writes to `/jffs` and installs nothing. A test enforces this (`test_commands_are_read_only`).
 
 To check this yourself, run `nvram show | md5sum` on the router before and after a day of running. The two hashes should match, apart from counters the firmware updates on its own. The collector does the same check for you: *Router settings changed* fires when the hash of your settings (minus keys that change on their own) moves, so you'd also see a change made by someone else.
 
@@ -123,7 +126,7 @@ Speedtest Tracker serves its Prometheus metrics only after you enable them:
 
 ### 6. Alerts (optional)
 
-Grafana loads 26 alert rules from `config/grafana/provisioning/alerting/rules.yml`:
+Grafana loads 27 alert rules from `config/grafana/provisioning/alerting/rules.yml`:
 
 | Alert | Fires when |
 |---|---|
@@ -153,6 +156,24 @@ Grafana loads 26 alert rules from `config/grafana/provisioning/alerting/rules.ym
 | Router ran out of memory | the router log shows a process killed for lack of memory, or a crash |
 | Uplink port below gigabit | a node's WAN/uplink Ethernet port linked under 1000 Mbit/s for 10 minutes (it can do more) |
 | Ethernet port linked slower than before | a port is slower than its best of the last day, for 15 minutes (cable going bad) |
+| Recommendation | a Wi-Fi or port suggestion from the Recommendations table has held for an hour (severity `info`, see below) |
+
+**Recommendations** come from Prometheus recording rules (`config/prometheus/rules/recommendations.yml`, series
+`netmonx_recommendation`) and are listed at the top of *Network Overview* (all) and *Router & Mesh* (Wi-Fi and
+ports):
+
+| Kind | When | Notifies |
+|---|---|---|
+| Crowded Wi-Fi channel | neighbours used >15% of the main router's airtime over the last hour and its channel scan found a channel with 3+ fewer overlapping networks (the suggested channel) | yes |
+| 2.4 GHz channel overlaps its neighbours | the main router's 2.4 GHz radio is on a channel other than 1, 6 or 11 | yes |
+| Wi-Fi radio busy most of the time | a radio was busy >70% of the last hour | yes |
+| High noise floor | a radio's noise floor averaged above -75 dBm for an hour | yes |
+| Ethernet port below gigabit | a gigabit port linked at 10 or 100 Mbit/s, with the device on it when known (uplinks are left to *Uplink port below gigabit*) | yes |
+| Device stuck on a weak signal | a Wi-Fi device below -75 dBm for an hour without roaming | no |
+| 5 GHz device on 2.4 GHz | a device that has used 5 GHz is on 2.4 GHz now | no |
+
+A device that only does 100 Mbit/s (printer, smart-home hub) can be marked `slow_link_ok: true` in `devices.yml`
+so its port isn't flagged.
 
 To get notified:
 
@@ -284,10 +305,13 @@ Useful metrics: `process_resident_memory_bytes`, `process_start_time_seconds`, `
 - **Radio temperatures** come from `wl phy_tempsense`. Some models report them on a different scale. Compare against the router UI.
 - **Clients:** device counts, the node each device is on, and wired vs. Wi-Fi come from the main router's AiMesh client list, so they cover every node. The main router also lists devices behind a mesh node as wired; the collector counts each device once, on the node it's actually attached to. Link rate and traffic come from `wl` on each node and need `MESH_SSH=true`.
 - **Device names** come from `config/collector/devices.yml` if you made one, else from the names you set in the Asus app, else from DHCP. Mesh nodes are labelled with the location you picked for each in the Asus app ("Office (192.168.50.147)"); with no location set it falls back to the app's device name, then to "Main router"/"Node" and the IP.
-- **devices.yml** (optional): `cp config/collector/devices.yml.example config/collector/devices.yml` and list devices by MAC with `name`, `owner`, `type` and `alert_offline_hours`. The collector rereads it when it changes; a typo keeps the last good copy.
+- **devices.yml** (optional): `cp config/collector/devices.yml.example config/collector/devices.yml` and list devices by MAC with `name`, `owner`, `type`, `alert_offline_hours` and `slow_link_ok`. The collector rereads it when it changes; a typo keeps the last good copy.
 - **Presence and roaming:** the collector remembers every device it has seen for `CLIENT_RETENTION_DAYS` (default 30) in the `collector_state` volume, so *last seen*, *new device* and roam history survive restarts. The first poll after a fresh install is a baseline: those devices don't count as new. A roam is a move to another node or band while the device stays connected.
 - **Vendor names:** random "private" MACs (phones) are always flagged. For maker names, run `scripts/update-oui.sh` once; it downloads Wireshark's `manuf` file to `config/collector/manuf` (not committed).
 - **Service discovery:** the collector serves Prometheus HTTP SD lists next to `/metrics`: `/sd/nodes` (router, mesh nodes, ISP gateway), `/sd/dns` (the router's DNS) and `/sd/clients`. Prometheus pings the first list with blackbox (`lan_icmp` job), so new mesh nodes need no config edits, and the `dns` job follows `ROUTER_HOST`.
+- **What's on each Ethernet port** comes from each node's LAN bridge MAC table, matched to ports through the interface names in the main router's port file. A port shows a mesh node ("uplink to Main router", "mesh node Office"), the one device on it, or a count when there's a switch. Mesh nodes need `MESH_SSH=true`. A device that hasn't sent anything for a few minutes drops out of the table.
+- **Channel advice** reads what the router's automatic channel picker (acsd) stored from its last scan: neighbouring networks and airtime per channel. Only the main router is read, since AiMesh nodes use its channels. On 2.4 GHz only 1, 6 and 11 are suggested; on a tie the current channel wins, then a non-DFS one. Older firmware without `acs_cli2`/`acs_cli` just has no advice.
+- **Top data users** count Wi-Fi traffic only: the router keeps byte counters per Wi-Fi client (`wl sta_info`) but not per wired device.
 - **Per-device pings** (opt-in): set `LAN_CLIENT_PING=true` and Prometheus pings every online device on the main LAN once a minute (`lan_clients` job, at most `LAN_CLIENT_PING_MAX`, guest networks skipped). Phones in power-save answer slowly or not at all, so treat their numbers as rough.
 - **"Illegal instruction" on ARM VMs** (podman on Apple Silicon): OpenSSL in `cryptography` probes ARM CPU features that some virtual CPUs misreport. The image sets `OPENSSL_armcap=0`; set it yourself if you run the collector outside the image on such a VM.
 - The collector keeps one SSH session per node and reconnects after any failed command. If a poll fails, its values are dropped rather than left stale, and `asus_up` goes to 0. A router that is down never restarts the collector; only a collector that stops making progress does (see below).

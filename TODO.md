@@ -69,10 +69,12 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
 - [x] **Channel utilization / interference** (M) [UniFi channel utilization]: `wl -i X chanim_stats` (busy %,
       interference %, glitches). Check it on the real firmware with `router-recon.sh` first.
       Done: `asus_wifi_airtime_percent{stat}` with the driver's tx/inbss/obss/nocat/nopkt/doze/txop/goodtx/badtx/idle shares (verified on the XT8: version 3 output, one row). "Busy" is shown as 100 - idle.
-- [ ] **Neighbouring networks** (M) [UniFi RF scan, WiFi Analyzer]: read cached `wl -i X scanresults` only, never
+- [x] **Neighbouring networks** (M) [UniFi RF scan, WiFi Analyzer]: read cached `wl -i X scanresults` only, never
       `wl scan`. Count APs per channel to explain interference. Skip if the cache is empty on stock firmware.
-      Not done: recon showed `wl scanresults` returns "wl: Not Found" on this firmware (empty cache). Needs a
-      read-only source that has a cache; open for ideas.
+      Done another way: `wl scanresults` is empty on this firmware, but the channel picker keeps its own scan:
+      `acs_cli2 -i X dump bss` (networks per channel) and `dump chanim` (airtime per channel), read on the main
+      router only. `asus_wifi_channel_neighbors`, `asus_wifi_channel_suggested`, a Channel advice table, and the
+      channel recommendations in `config/prometheus/rules/recommendations.yml`.
 - [x] **DFS / channel-change events** (S): count changes in the exported chanspec; annotate the dashboards.
       Done: `asus_wifi_channel_changes_total` (counted by the collector between polls) and a channel state timeline. Dashboard annotations come with the annotations item.
 

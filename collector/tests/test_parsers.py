@@ -283,3 +283,35 @@ def test_node_aliases():
     }
     with pytest.raises(ValueError):
         commands.node_aliases(["04:D9:F5:AA:BB:02; reboot"])
+
+
+def test_parse_bridge_fdb():
+    fdb = parsers.parse_bridge_fdb((FIX / "bridge_fdb.txt").read_text())
+    assert fdb == {
+        "eth2": ["00:11:32:AA:00:01"],  # the bridge's own address (is local = yes) is left out
+        "eth3": ["04:D9:F5:AA:BB:02", "B8:27:EB:00:00:05", "D0:50:99:00:00:09"],
+        "wl0.1": ["5E:11:22:33:44:55"],
+    }
+    assert parsers.parse_bridge_fdb("") == {}
+
+
+def test_parse_acs_snapshot():
+    acs = parsers.parse_acs_snapshot((FIX / "acs_snapshot.txt").read_text())
+    assert set(acs) == {"eth4", "eth5"}  # eth6 printed nothing
+    bss, chanim = acs["eth4"]
+    assert bss[1] == 12 and bss[6] == 7 and bss[11] == 2
+    assert chanim[11] == {"obss": 7.0, "txop": 9.0}
+    assert acs["eth5"][1][100] == {"obss": 0.0, "txop": 91.0}
+    over = parsers.overlapping_networks("2.4 GHz", bss)
+    assert (over[1], over[6], over[9], over[11]) == (16, 13, 13, 4)
+    assert parsers.overlapping_networks("5 GHz", acs["eth5"][0]) == {100: 3, 104: 4}
+
+
+def test_suggest_channel():
+    assert parsers.suggest_channel("2.4 GHz", {1: 16, 6: 13, 9: 13, 11: 4}, {}) == (11, 4)
+    # Tie on networks: less neighbour airtime wins.
+    assert parsers.suggest_channel("5 GHz", {36: 2, 40: 2}, {36: {"obss": 9.0}, 40: {"obss": 1.0}}) == (40, 2)
+    assert parsers.suggest_channel("2.4 GHz", {9: 3}, {}) is None
+    # Ties: stay put, else avoid DFS.
+    assert parsers.suggest_channel("5 GHz", {36: 3, 44: 3}, {36: {"obss": 0.0}, 44: {"obss": 9.0}}, 44) == (44, 3)
+    assert parsers.suggest_channel("5 GHz", {104: 0, 173: 0}, {}, 165) == (173, 0)

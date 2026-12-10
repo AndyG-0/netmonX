@@ -166,16 +166,43 @@ def table(title, targets, organize=None, overrides=None, description="", sort=No
     return panel
 
 
-def bargauge(title, expr, legend, description=""):
+def bargauge(title, expr, legend, description="", unit="none", decimals=0, links=None, no_value=""):
+    defaults = {"unit": unit, "min": 0, "decimals": decimals, "color": {"mode": "palette-classic"},
+                "thresholds": thresholds((None, "green"))}
+    if links:
+        defaults["links"] = links
+    if no_value:
+        defaults["noValue"] = no_value
     return {
         "type": "bargauge", "title": title, "description": description, "datasource": DS,
         "targets": [target(expr, legend, instant=True)],
-        "fieldConfig": {"defaults": {"unit": "none", "min": 0, "decimals": 0,
-                                     "color": {"mode": "palette-classic"},
-                                     "thresholds": thresholds((None, "green"))}, "overrides": []},
+        "fieldConfig": {"defaults": defaults, "overrides": []},
         "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": True,
                     "valueMode": "text", "namePlacement": "left", "sizing": "auto",
                     "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}},
+    }
+
+
+def barchart(title, expr, x_label, value_name, description="", x_numeric=True):
+    """Bars from one instant query, one per value of the label `x_label` (sorted as a number by default)."""
+    steps = [{"id": "organize", "options": {"excludeByName": {"Time": True},
+                                            "renameByName": {"Value": value_name}}}]
+    if x_numeric:  # labels are strings: "10" would sort before "2"
+        steps += [{"id": "convertFieldType", "options": {"conversions": [
+                      {"targetField": x_label, "destinationType": "number"}]}},
+                  {"id": "sortBy", "options": {"sort": [{"field": x_label, "desc": False}]}},
+                  {"id": "convertFieldType", "options": {"conversions": [
+                      {"targetField": x_label, "destinationType": "string"}]}}]
+    return {
+        "type": "barchart", "title": title, "description": description, "datasource": DS,
+        "targets": [target(expr, ref="A", instant=True, table=True)],
+        "transformations": steps,
+        "fieldConfig": {"defaults": {"unit": "none", "min": 0, "decimals": 0, "color": {"mode": "fixed",
+                                                                                        "fixedColor": "blue"},
+                                     "custom": {"fillOpacity": 70, "lineWidth": 0}}, "overrides": []},
+        "options": {"xField": x_label, "orientation": "vertical", "showValue": "always", "barWidth": 0.8,
+                    "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"},
+                    "tooltip": {"mode": "single"}},
     }
 
 
@@ -225,6 +252,65 @@ def query_var(name, label, query, multi=False, include_all=False, regex="", sort
     if regex:
         v["regex"] = regex
     return v
+
+
+def custom_var(name, label, options, default):
+    """A dropdown of fixed values, e.g. time windows for `increase(...[$period])`."""
+    return {
+        "name": name, "label": label, "type": "custom", "query": ",".join(options),
+        "current": {"text": default, "value": default}, "multi": False, "includeAll": False,
+        "options": [{"text": o, "value": o, "selected": o == default} for o in options],
+    }
+
+
+def textbox_var(name, label, description=""):
+    return {"name": name, "label": label, "type": "textbox", "query": "", "current": {"text": "", "value": ""},
+            "description": description}
+
+
+# MACs of devices whose IP, name or MAC contains the Search box text ($search; empty matches every device).
+# asus_client_online has no IP, so IPs come from the client list and the DHCP leases.
+SEARCH_MACS = ('(max by (mac) (asus_client_info{ip=~".*$search.*"})'
+               ' or max by (mac) (asus_dhcp_lease_info{ip=~".*$search.*"})'
+               ' or max by (mac) (asus_client_online{hostname=~"(?i).*$search.*"})'
+               ' or max by (mac) (asus_client_online{mac=~"(?i).*$search.*"}))')
+
+
+def searched(expr):
+    """Only the rows of `expr` (which must have a mac label) that match the Search box."""
+    return f"({expr}) and on (mac) {SEARCH_MACS}"
+
+
+def recommendations(title="Recommendations", sel=""):
+    """Table of netmonx_recommendation (config/prometheus/rules/recommendations.yml): what to change and why."""
+    # With nothing to suggest, one row that says so (a table's "no value" text would fill every empty cell).
+    none = (f'label_replace(absent(netmonx_recommendation{{{sel}}}), "problem", "Nothing to change right now", '
+            '"", "")')
+    panel = table(
+        title, [target(f"netmonx_recommendation{{{sel}}} or {none}", ref="A", instant=True, table=True)],
+        organize={"excludeByName": {"Time": True, "__name__": True, "job": True, "instance": True, "node": True,
+                                    "iface": True, "radio": True, "band": True, "port": True, "mac": True,
+                                    "hostname": True, "kind": True, "notify": True, "slow_ok": True,
+                                    "Value": True},
+                  "renameByName": {"node_name": "Node", "where": "Where", "problem": "Problem",
+                                   "suggested": "Suggested channel", "connected": "Plugged in",
+                                   "advice": "What to do"},
+                  # Keyed by the field names before renaming.
+                  "indexByName": {"node_name": 0, "where": 1, "problem": 2, "suggested": 3, "connected": 4,
+                                  "advice": 5}},
+        overrides=[override("What to do", custom_cellOptions={"type": "auto", "wrapText": True}),
+                   override("Problem", custom_width=240, custom_cellOptions={"type": "color-text"},
+                            color={"mode": "fixed", "fixedColor": "orange"}),
+                   override("Node", custom_width=200), override("Where", custom_width=150),
+                   override("Suggested channel", custom_width=140), override("Plugged in", custom_width=220)],
+        sort=("Problem", False),
+        description="Things worth changing, worked out by Prometheus from what the collector sees "
+                    "(config/prometheus/rules/recommendations.yml): crowded or overlapping Wi-Fi channels (with "
+                    "the quietest channel from the router's own scan), busy or noisy radios, Ethernet ports below "
+                    "gigabit (with what's plugged in), and Wi-Fi devices stuck on a weak signal or on 2.4 GHz. "
+                    "Wi-Fi and port suggestions also notify through the \"Recommendation\" alert once they've "
+                    "held for an hour.")
+    return panel
 
 
 def relabel(expr, **labels):
@@ -313,6 +399,7 @@ def overview(links) -> dict:
     L.add(stat("Router CPU", "(" + CPU_BUSY.format(sel="", sel0="")
                + ') * on(node) group_left group by (node) (asus_router_info{role="primary"})', "percentunit", decimals=0,
                steps=thresholds((None, "green"), (0.7, "yellow"), (0.9, "red"))), 3, 4)
+    L.add(recommendations(), 24, 10)
 
     L.add(timeseries(
         "Internet latency: router vs. LAN",
@@ -501,6 +588,8 @@ def isp_report(links) -> dict:
 def router(links) -> dict:
     L = Layout()
     sel = 'node=~"$node"'
+    # Wi-Fi and port suggestions only; the device ones are on Overview.
+    L.add(recommendations(sel='notify="true"'), 24, 10)
     L.add(table("Nodes", [target("asus_router_info", ref="A", instant=True, table=True),
                           target("asus_router_uptime_seconds", ref="B", instant=True, table=True),
                           target("asus_up", ref="C", instant=True, table=True),
@@ -600,10 +689,53 @@ def router(links) -> dict:
         "Noise floor", [target(f"asus_wifi_noise_dbm{{{sel}}}", "{{node_name}} {{iface}}")], "dBm", fill=0,
         description="Lower (more negative) is better. A rise of 5-10 dB points at nearby interference."), 8, 8)
     L.add(state_timeline(
-        "Channel", [target(f"asus_wifi_channel{{{sel}}}", "{{node_name}} {{iface}}")],
-        description="Primary channel per radio over time; a change is a DFS move, auto channel or a manual change.",
-        up_down=False),
-        24, 7)
+        "Channel",
+        [target(f"asus_wifi_channel{{{sel}}} * on (node, iface) group_left (band) "
+                f"max by (node, iface, band) (asus_wifi_radio_info{{{sel}}})", "{{node_name}} {{band}} ({{iface}})")],
+        description="Primary channel per radio over time; a change is a DFS move, auto channel or a manual change. "
+                    "6 radios per page: use the pager under the timeline for the rest.",
+        up_down=False, per_page=6),
+        24, 12)
+
+    # Channel advice from the main router's own scan (acsd): AiMesh nodes use the main router's channels.
+    def with_band(expr):
+        return (f"max by (node, node_name, iface, radio, band) (({expr}) * on (node, iface) group_left (band) "
+                f"max by (node, iface, band) (asus_wifi_radio_info))")
+    scanned = "and on (node, iface) asus_wifi_current_channel_neighbors"
+    L.add(table(
+        "Channel advice (main router's channel scan)",
+        [rinst(with_band(f"asus_wifi_channel {scanned}"), "A"),
+         rinst("max by (node, node_name, iface, radio, band) (asus_wifi_current_channel_neighbors)", "B"),
+         rinst('max by (node, node_name, iface, radio, band, suggested) '
+               '(label_replace(asus_wifi_channel_suggested, "suggested", "$1", "channel", "(.*)"))', "C"),
+         rinst(with_band(f'avg_over_time(asus_wifi_airtime_percent{{stat="obss"}}[1h]) {scanned}'), "D")],
+        organize={"excludeByName": {"Time": True, "node": True, "iface": True, "radio": True},
+                  "renameByName": {"node_name": "Node", "band": "Band", "Value #A": "Channel",
+                                   "Value #B": "Networks on it", "suggested": "Quietest",
+                                   "Value #C": "Networks there", "Value #D": "Neighbour airtime (1h)"},
+                  "indexByName": {"node_name": 0, "band": 1, "Value #A": 2, "Value #B": 3, "suggested": 4,
+                                  "Value #C": 5, "Value #D": 6}},
+        overrides=[override("Node", custom_width=190),
+                   override("Neighbour airtime (1h)", unit="percent", decimals=0,
+                            custom_cellOptions={"type": "color-text"}, color={"mode": "thresholds"},
+                            thresholds=thresholds((None, "green"), (15, "yellow"), (30, "red"))),
+                   override("Quietest", custom_cellOptions={"type": "color-text"},
+                            color={"mode": "fixed", "fixedColor": "green"})],
+        sort=("Band", False),
+        description="From the router's automatic channel picker (acsd, `acs_cli2 dump`): how many other networks "
+                    "overlap each channel in its last scan. On 2.4 GHz only 1, 6 and 11 are suggested, the three "
+                    "channels that don't overlap each other; anything within 4 channels counts as overlapping. "
+                    "To change: Wireless > General on the main router (set the control channel by hand; AiMesh "
+                    "nodes follow). See Recommendations at the top for when it's worth it."),
+        14, 8)
+    L.add(barchart("Networks per channel: 2.4 GHz",
+                   'max by (channel) (asus_wifi_channel_neighbors{band="2.4 GHz"})', "channel", "Networks",
+                   description="Other networks that overlap each 2.4 GHz channel (within 4 channels), from the "
+                               "main router's last scan. Lower is better."), 5, 8)
+    L.add(barchart("Networks per channel: 5 GHz",
+                   'max by (channel) (asus_wifi_channel_neighbors{band="5 GHz"})', "channel", "Networks",
+                   description="Other networks on each 5 GHz channel the radios scan (including wider networks "
+                               "that cover it), from the main router's last scan."), 5, 8)
     L.row("Security & VPN")
     onoff = [{"type": "value", "options": {"0": {"text": "off", "color": "green"},
                                            "1": {"text": "ON", "color": "orange"}}}]
@@ -660,29 +792,42 @@ def router(links) -> dict:
 
     L.row("Ethernet ports")
     speed_colors = thresholds((None, "red"), (100, "orange"), (1000, "green"))
+    speed = 'max by (node, node_name, port) (asus_port_link_speed_mbps{node=~"$node"})'
+    plugged = 'max by (node, port, connected, mac) (asus_port_neighbor_info{node=~"$node"})'
     L.add(table(
         "Port link speed",
-        [rinst('max by (node, node_name, port) (asus_port_link_speed_mbps{node=~"$node"})', "A"),
-         rinst('max by (node, node_name, port) (asus_port_max_speed_mbps{node=~"$node"})', "B")],
+        # What's plugged in is joined here in PromQL: Grafana's merge drops rows when only some queries
+        # carry the extra labels. Ports with nothing learned keep plain labels (the `unless` half).
+        [rinst(f"{speed} * on (node, port) group_left (connected, mac) {plugged} or ({speed} unless on (node, port) "
+               f"{plugged})", "A"),
+         rinst('max by (node, node_name, port) (asus_port_max_speed_mbps{node=~"$node"})', "B"),
+         rinst('max by (node, node_name, port) (asus_port_devices{node=~"$node"})', "D")],
         organize={"excludeByName": {"Time": True, "node": True},
                   "renameByName": {"node_name": "Node", "port": "Port", "Value #A": "Linked at",
-                                   "Value #B": "Port can do"}},
+                                   "Value #B": "Port can do", "connected": "Plugged in", "mac": "MAC",
+                                   "Value #D": "MACs seen"},
+                  "indexByName": {"node_name": 0, "port": 1, "Value #A": 2, "Value #B": 3, "connected": 4,
+                                  "mac": 5, "Value #D": 6}},
         overrides=[override("Linked at", unit="Mbits", thresholds=speed_colors,
                             mappings=[{"type": "value", "options": {"0": {"text": "no link", "color": "text"}}}],
                             custom_cellOptions={"type": "color-text"}),
-                   override("Port can do", unit="Mbits")],
+                   override("Port can do", unit="Mbits"), override("MAC", links=DEVICE_LINK),
+                   override("MACs seen", decimals=0), override("Plugged in", custom_width=260)],
         sort=("Node", False),
         description="Every node's Ethernet ports, from the main router's /tmp/diag_port_status.json (what the web "
                     "UI shows). W0 is the WAN or wired-backhaul port. 100 or 10 Mbit/s on a gigabit port usually "
-                    "means a bad cable, a 2-pair cable or a slow device on the other end."),
-        10, 10)
+                    "means a bad cable, a 2-pair cable or a slow device on the other end.\n\n"
+                    "Plugged in comes from each node's LAN bridge MAC table (`brctl showmacs br0`, mesh nodes "
+                    "need MESH_SSH): a mesh node, the one device on the port (click its MAC), or a count when "
+                    "it's a switch. Empty with a link: the device hasn't sent anything lately."),
+        15, 10)
     L.add(timeseries(
         "Link speed over time",
         [target('max by (node, node_name, port) (asus_port_link_speed_mbps{node=~"$node"}) > 0', "{{node_name}} {{port}}")],
         "Mbits", min_=0, fill=0,
         description="Ports with a link. A step down is a link that renegotiated slower (see the alert "
                     "\"Ethernet port linked slower than before\")."),
-        14, 10)
+        9, 10)
 
     L.row("Router events (from the router log)")
     ev = 'sum by (event) (increase(asus_syslog_events_total{{node=~"$node", event=~"{}"}}[$__range]))'
@@ -751,6 +896,37 @@ def clients(links, netalertx_url) -> dict:
     L.add(timeseries("Wired vs. Wi-Fi", [target("sum by (connection) (asus_clients)", "{{connection}}")],
                      "none", stack=True, min_=0, fill=40, legend_calcs=("lastNotNull", "max")), 12, 8)
 
+    # Bytes per Wi-Fi device over $period. Summed by MAC so a device that roamed between nodes counts once.
+    L.row("Top data users (Wi-Fi, last $period)")
+    def used(metric):
+        expr = f"sum by (mac, hostname) (increase(asus_wifi_client_{metric}_bytes_total[$period]))"
+        return relabel(searched(expr), name=("mac", "hostname"))
+    no_wired = ("Wi-Fi devices only: the router doesn't count traffic per wired device. Pick the window with "
+                "Period at the top; the Search box narrows it too. Click a bar for the device's page.")
+    bar_link = [{"title": "Device details", "url": "/d/netmonx-device?var-mac=${__field.labels.mac}&${__url_time_range}"}]
+    L.add(bargauge("Top 10 download (to the device)", f"topk(10, {used('transmit')})", "{{name}}",
+                   description=no_wired, unit="bytes", decimals=1, links=bar_link), 7, 10)
+    L.add(bargauge("Top 10 upload (from the device)", f"topk(10, {used('receive')})", "{{name}}",
+                   description=no_wired, unit="bytes", decimals=1, links=bar_link), 7, 10)
+    data_use = table(
+        "Data use by device",
+        [target(used("transmit"), ref="A", instant=True, table=True),
+         target(used("receive"), ref="B", instant=True, table=True)],
+        organize={"excludeByName": {"Time": True, "hostname": True},
+                  "renameByName": {"name": "Name", "mac": "MAC", "Value #A": "Download", "Value #B": "Upload"},
+                  "indexByName": {"name": 0, "Value #A": 1, "Value #B": 2, "mac": 3}},
+        overrides=[override("Download", unit="bytes"), override("Upload", unit="bytes"),
+                   override("Total", unit="bytes"), override("MAC", links=DEVICE_LINK)],
+        sort=("Total", True),
+        description=no_wired.replace(" Click a bar for the device's page.", " Click a MAC for the device's page."))
+    data_use["transformations"].append({"id": "calculateField", "options": {
+        "mode": "binary", "alias": "Total", "replaceFields": False,
+        "binary": {"left": "Download", "operator": "+", "right": "Upload"}}})
+    # Total before MAC (fields are already renamed at this step).
+    data_use["transformations"].append({"id": "organize", "options": {
+        "indexByName": {"Name": 0, "Download": 1, "Upload": 2, "Total": 3, "MAC": 4}}})
+    L.add(data_use, 10, 10)
+
     inst = lambda expr, ref: target(expr, ref=ref, instant=True, table=True)  # noqa: E731
     hide = {"Time": True, "__name__": True, "job": True, "instance": True}
     names = {"hostname": "Name", "mac": "MAC", "ip": "IP", "node_name": "Mesh node", "connection": "Connection",
@@ -758,26 +934,29 @@ def clients(links, netalertx_url) -> dict:
     signal = override("Signal", unit="dBm", custom_cellOptions={"type": "color-background"},
                       thresholds=thresholds((None, "red"), (-75, "orange"), (-67, "yellow"), (-55, "green")),
                       color={"mode": "thresholds"})
-    order = {"Name": 0, "IP": 1, "Mesh node": 2, "Connection": 3, "Band": 4, "SSID": 5, "Signal": 6, "MAC": 7,
-             "Vendor": 8, "Owner": 9, "Type": 10}
+    # Keyed by the field names before renaming (that's what Grafana's organize step matches).
+    order = {"hostname": 0, "ip": 1, "node_name": 2, "connection": 3, "band": 4, "ssid": 5, "Value #B": 6, "mac": 7,
+             "vendor": 8, "owner": 9, "type": 10}
     L.row("All devices")
     L.add(table(
         "All devices",
-        [inst("asus_client_info", "A"),
-         inst("asus_client_rssi_dbm * on (mac) group_left (ip, vendor, owner, type) asus_client_info", "B")],
+        [inst(searched("asus_client_info"), "A"),
+         inst(searched("asus_client_rssi_dbm * on (mac) group_left (ip, vendor, owner, type) asus_client_info"), "B")],
         organize={"excludeByName": {**hide, "node": True, "Value #A": True},
                   "renameByName": {**names, "Value #B": "Signal"}, "indexByName": order},
         overrides=[signal, override("MAC", links=DEVICE_LINK)], sort=("Mesh node", False),
-        description="One row per device. Click a MAC for its details page. Filter a column with the funnel icon in its header. " + wired_or_wifi),
+        description="One row per device. Type part of an IP, name or MAC in the Search box at the top to find a "
+                    "device (it filters every device table on this page). Click a MAC for its details page. "
+                    "Filter a column with the funnel icon in its header. " + wired_or_wifi),
         24, 14)
     L.add(table(
-        "Wired devices", [inst('asus_client_info{connection="wired"}', "A")],
+        "Wired devices", [inst(searched('asus_client_info{connection="wired"}'), "A")],
         organize={"excludeByName": {**hide, "node": True, "Value": True, "connection": True, "band": True,
                                     "ssid": True},
                   "renameByName": names},
         sort=("Mesh node", False),
         description="Devices behind a mesh node show under that node, not the main router."), 12, 10)
-    L.add(table("DHCP leases", [inst("asus_dhcp_lease_info", "A")],
+    L.add(table("DHCP leases", [inst(searched("asus_dhcp_lease_info"), "A")],
                 organize={"excludeByName": {**hide, "Value": True, "node": True, "node_name": True},
                           "renameByName": {"hostname": "Name", "ip": "IP", "mac": "MAC"}},
                 sort=("IP", False)), 12, 10)
@@ -804,8 +983,9 @@ def clients(links, netalertx_url) -> dict:
         description="The latest roam of each device that roamed in the past day."), 12, 10)
     L.add(table(
         "Last seen",
-        [inst("asus_client_online", "A"), inst("1000 * asus_client_last_seen_timestamp_seconds", "B"),
-         inst("1000 * asus_client_first_seen_timestamp_seconds", "C")],
+        [inst(searched("asus_client_online"), "A"),
+         inst(searched("1000 * asus_client_last_seen_timestamp_seconds"), "B"),
+         inst(searched("1000 * asus_client_first_seen_timestamp_seconds"), "C")],
         organize={"excludeByName": hide,
                   "renameByName": {**names, "Value #A": "Online", "Value #B": "Last seen", "Value #C": "First seen"}},
         overrides=[override("Online", mappings=UP_MAP, custom_cellOptions={"type": "color-text"}),
@@ -875,6 +1055,27 @@ def clients(links, netalertx_url) -> dict:
     L.add(timeseries("Top Wi-Fi clients by traffic",
                      [target("topk(10, rate(asus_wifi_client_transmit_bytes_total[$__rate_interval]) * 8)",
                              "{{hostname}} {{mac}}")], "bps", min_=0, fill=0), 12, 10)
+    L.row("LAN speed tests (iperf3 profile)")
+    L.add(timeseries(
+        "LAN speed by client",
+        [target('max by (client, direction) (netmonx_lan_speed_bits{job="lan_speed"})', "{{client}} {{direction}}")],
+        "bps", min_=0, fill=0, legend_calcs=("lastNotNull", "max"),
+        no_value=LAN_SPEED_HINT,
+        description="From `scripts/lan-speed.sh <server> [name]` on a laptop or desktop (COMPOSE_PROFILES=iperf3). "
+                    "Each line holds its last result until the next test. Wi-Fi vs. wired, or one room vs. "
+                    "another, tells you whether a slow internet complaint is really the Wi-Fi."), 16, 8)
+    last_test = table(
+        "Last test per client",
+        [target('max by (client, direction) (netmonx_lan_speed_bits{job="lan_speed"})', ref="A", instant=True,
+                table=True),
+         target('max by (client) (netmonx_lan_speed_timestamp_seconds{job="lan_speed"}) * 1000', ref="B",
+                instant=True, table=True)],
+        organize={"excludeByName": {"Time": True},
+                  "renameByName": {"client": "Client", "direction": "Direction", "Value #A": "Speed",
+                                   "Value #B": "When"}},
+        overrides=[override("Speed", unit="bps"), override("When", unit="dateTimeFromNow")])
+    last_test["fieldConfig"]["defaults"]["noValue"] = "No tests yet"
+    L.add(last_test, 8, 8)
     L.row("Device ping (LAN_CLIENT_PING)")
     L.add(timeseries(
         "Ping to each device",
@@ -892,25 +1093,6 @@ def clients(links, netalertx_url) -> dict:
         overrides=[override("Lost", unit="percentunit")],
         description="Online per the router but losing most pings: often a firewall on the device (Windows "
                     "blocks ping by default), sometimes a bad Wi-Fi link."), 8, 9)
-    L.row("LAN speed tests (iperf3 profile)")
-    L.add(timeseries(
-        "LAN speed by client",
-        [target('max by (client, direction) (netmonx_lan_speed_bits{job="lan_speed"})', "{{client}} {{direction}}")],
-        "bps", min_=0, fill=0, legend_calcs=("lastNotNull", "max"),
-        no_value="No tests yet: add iperf3 to COMPOSE_PROFILES, then run scripts/lan-speed.sh <server> from a client",
-        description="From `scripts/lan-speed.sh <server> [name]` on a laptop or desktop (COMPOSE_PROFILES=iperf3). "
-                    "Each line holds its last result until the next test. Wi-Fi vs. wired, or one room vs. "
-                    "another, tells you whether a slow internet complaint is really the Wi-Fi."), 16, 8)
-    L.add(table(
-        "Last test per client",
-        [target('max by (client, direction) (netmonx_lan_speed_bits{job="lan_speed"})', ref="A", instant=True,
-                table=True),
-         target('max by (client) (netmonx_lan_speed_timestamp_seconds{job="lan_speed"}) * 1000', ref="B",
-                instant=True, table=True)],
-        organize={"excludeByName": {"Time": True},
-                  "renameByName": {"client": "Client", "direction": "Direction", "Value #A": "Speed",
-                                   "Value #B": "When"}},
-        overrides=[override("Speed", unit="bps"), override("When", unit="dateTimeFromNow")]), 8, 8)
     if netalertx_url:
         note = (f"Full device inventory, new-device alerts and presence history are in "
                 f"**[NetAlertX]({netalertx_url})**.")
@@ -919,8 +1101,11 @@ def clients(links, netalertx_url) -> dict:
                 "networking for ARP scans, so it only runs on the Linux server.")
     L.add(text("Device discovery", note + "\n\nNames come from the Asus app and DHCP. Name devices in the "
                "Asus app to make this page easier to read."), 24, 3)
-    return dashboard("netmonx-clients", "Clients & Wi-Fi", L, links)
+    search = textbox_var("search", "Search", "Part of an IP, name or MAC; filters the device tables.")
+    period = custom_var("period", "Period", ["1h", "6h", "24h", "7d", "30d"], "24h")
+    return dashboard("netmonx-clients", "Clients & Wi-Fi", L, links, [search, period])
 
+LAN_SPEED_HINT = "No tests yet. Run scripts/lan-speed.sh <this server> on a laptop or desktop (needs iperf3 in COMPOSE_PROFILES)"
 DEVICE_LINK = [{"title": "Device details", "url": "/d/netmonx-device?var-mac=${__value.raw}&${__url_time_range}"}]
 
 
@@ -956,6 +1141,18 @@ def device(links) -> dict:
         organize={"excludeByName": {**hide, "node": True, "node_name": True, "mac": True},
                   "renameByName": {"hostname": "Lease name", "ip": "IP"}},
         description="Static (manually assigned) addresses have no lease."), 8, 4)
+    speed_colors = thresholds((None, "red"), (100, "orange"), (1000, "green"))
+    L.add(table(
+        "Wired to",
+        [inst(f"max by (node, node_name, port) (asus_port_neighbor_info{{{m}}}) * on (node, port) group_left "
+              "max by (node, port) (asus_port_link_speed_mbps)", "A")],
+        organize={"excludeByName": {"Time": True, "node": True},
+                  "renameByName": {"node_name": "Node", "port": "Port", "Value": "Linked at"}},
+        overrides=[override("Linked at", unit="Mbits", thresholds=speed_colors, color={"mode": "thresholds"},
+                            custom_cellOptions={"type": "color-text"})],
+        description="The Ethernet port this device is plugged into, when it's the only device the node's LAN "
+                    "bridge has seen on that port (behind a switch it can't be told apart). Empty for Wi-Fi."),
+        24, 4)
 
     L.row("Link")
     L.add(timeseries(
@@ -1003,8 +1200,14 @@ def device(links) -> dict:
         description="Empty unless `LAN_CLIENT_PING=true` in .env (main-LAN devices only)."), 12, 8)
     named = 'max by (hostname, mac) (asus_client_online{hostname!=""})'
     unnamed = 'label_replace(max by (hostname, mac) (asus_client_online{hostname=""}), "hostname", "unnamed $1", "mac", "(.*)")'
-    mac = query_var("mac", "Device", f"query_result({named} or {unnamed})",
-                    regex='/hostname="(?<text>[^"]*)",\\s*mac="(?<value>[^"]*)"/', sort=5)  # A-z, ignoring case
+    # "name · IP" as the option text, so typing an IP in the dropdown finds the device. Offline devices
+    # (not in the client list) keep just the name.
+    base = f"({named} or {unnamed})"
+    ips = 'topk by (mac) (1, max by (mac, ip) (asus_client_info{ip!=""}))'  # one IP per MAC, or the join fails
+    with_ip = f"({base} * on (mac) group_left (ip) {ips} or ({base} unless on (mac) {ips}))"
+    shown = f'label_replace(label_join({with_ip}, "label", " · ", "hostname", "ip"), "label", "$1", "label", "(.*) · ")'
+    mac = query_var("mac", "Device", f"query_result(max by (label, mac) ({shown}))",
+                    regex='/label="(?<text>[^"]*)",\\s*mac="(?<value>[^"]*)"/', sort=5)  # A-z, ignoring case
     return dashboard("netmonx-device", "Device", L, links, [mac], time_from="now-7d")
 
 

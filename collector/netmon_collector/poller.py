@@ -33,6 +33,10 @@ class SharedState:
     client_ips: dict[str, str] = field(default_factory=dict)  # MAC -> IP of clients in the last poll
     lan_cidr: str = ""  # e.g. 192.168.50.0/24
     wan_up: bool | None = None  # any WAN up, per the main router's last fast poll (for MQTT)
+    # From the main router's port file: node label -> {"eth1": "L1", ...}, and MAC -> node label for every node.
+    port_ifnames: dict[str, dict[str, str]] = field(default_factory=dict)
+    node_macs: dict[str, str] = field(default_factory=dict)
+    primary_node: str = ""  # the main router's node label
 
 
 def ssid_keys(snap: parsers.WifiSnapshot, ifaces: dict[str, str]) -> dict[str, str]:
@@ -421,6 +425,83 @@ def presence_samples(
     return out
 
 
+def port_device_samples(
+    node: str,
+    ifnames: dict[str, str],
+    fdb: dict[str, list[str]],
+    node_macs: dict[str, str],
+    node_display: dict[str, str],
+    hostnames: dict[str, str],
+    client_ips: dict[str, str],
+    meta: dict[str, presence.DeviceMeta],
+    primary: str = "",
+) -> list[Sample | None]:
+    """What each Ethernet port leads to, from the node's bridge MAC table.
+
+    A mesh node on the port wins (wired backhaul: every device behind it shows up too). On a mesh node, the
+    port that leads to the main router is its uplink, whatever else is learned there. Otherwise the one
+    device's name, a short list, or a count when it's a switch or another router.
+    """
+    out: list[Sample | None] = []
+    for ifname, port in sorted(ifnames.items(), key=lambda kv: kv[1]):
+        macs = fdb.get(ifname, [])
+        out.append(sample("asus_port_devices", len(macs), node=node, port=port))
+        if not macs:
+            continue
+        name = lambda m: hostnames.get(m) or client_ips.get(m) or m  # noqa: E731
+        mesh = [node_macs[m] for m in macs if m in node_macs and node_macs[m] != node]
+        mac = ""
+        if primary and primary in mesh:
+            connected = f"uplink to {node_display.get(primary, primary)}"
+        elif mesh:
+            names = sorted({node_display.get(n, n) for n in mesh})
+            connected = ("mesh node " if len(names) == 1 else "mesh nodes ") + ", ".join(names)
+        elif len(macs) == 1:
+            mac = macs[0]
+            connected = name(mac)
+        elif len(macs) <= 3:
+            connected = ", ".join(sorted(name(m) for m in macs))
+        else:
+            connected = f"{len(macs)} devices (a switch or another router)"
+        slow_ok = not mesh and all(meta.get(m, presence.DeviceMeta()).slow_link_ok for m in macs)
+        out.append(
+            sample(
+                "asus_port_neighbor_info",
+                1,
+                node=node,
+                port=port,
+                connected=connected,
+                mac=mac,
+                slow_ok="true" if slow_ok else "false",
+            )
+        )
+    return out
+
+
+def acs_samples(
+    node: str, text: str, units: dict[str, str], radios: dict[str, parsers.Chanspec]
+) -> list[Sample | None]:
+    """Per channel: overlapping networks and airtime, from acsd's last scan of each radio, and the best channel."""
+    out: list[Sample | None] = []
+    for iface, (bss, chanim) in parsers.parse_acs_snapshot(text).items():
+        cs = radios.get(iface)
+        if cs is None:
+            continue
+        lab = {"node": node, "iface": iface, "radio": units.get(iface, "wl?"), "band": cs.band}
+        overlap = parsers.overlapping_networks(cs.band, bss)
+        for ch, n in overlap.items():
+            out.append(sample("asus_wifi_channel_neighbors", n, **lab, channel=str(ch)))
+        if cs.channel in overlap:
+            out.append(sample("asus_wifi_current_channel_neighbors", overlap[cs.channel], **lab))
+        best = parsers.suggest_channel(cs.band, overlap, chanim, cs.channel)
+        if best:
+            out.append(sample("asus_wifi_channel_suggested", best[1], **lab, channel=str(best[0])))
+        for ch, row in chanim.items():
+            out.append(sample("asus_wifi_channel_obss_percent", row.get("obss"), **lab, channel=str(ch)))
+            out.append(sample("asus_wifi_channel_free_percent", row.get("txop"), **lab, channel=str(ch)))
+    return out
+
+
 def node_labels(
     primary: str,
     primary_mac: str,
@@ -445,7 +526,18 @@ def node_labels(
 
 
 # Store groups the slow loop fills; all are dropped if a slow poll fails.
-SLOW_GROUPS = ["slow", "wifi", "clients", "presence", "security", "config", "syslog", "ports"]
+SLOW_GROUPS = [
+    "slow",
+    "wifi",
+    "clients",
+    "presence",
+    "security",
+    "config",
+    "syslog",
+    "ports",
+    "port_devices",
+    "channels",
+]
 
 # Sections every router returns; if one comes back empty or unparsable, it counts as a parse failure.
 FAST_REQUIRED = {
@@ -619,13 +711,43 @@ class NodePoller:
             self.store.set(self.node, "config", self._config(await self.conn.run(commands.config_hash())))
             self.store.set(self.node, "ports", self._ports(nv, await self.conn.run(commands.port_status())))
         self.store.set(self.node, "syslog", self._syslog(await self.conn.run(commands.syslog_tail())))
+        await self._port_devices()
         if self.wifi_bands or self.wifi_vifs:
             wifi = await self.conn.run(commands.wifi_snapshot(list(self.wifi_bands), list(self.wifi_vifs)))
             ifaces = {**self.wifi_bands, **self.wifi_vifs}
             self.store.set(
                 self.node, "wifi", wifi_samples(self.node, wifi, ifaces, self.shared.hostnames, self.channels)
             )
-            self.shared.node_ssids[self.node] = ssid_keys(parsers.parse_wifi_snapshot(wifi), ifaces)
+            snap = parsers.parse_wifi_snapshot(wifi)
+            self.shared.node_ssids[self.node] = ssid_keys(snap, ifaces)
+            # AiMesh nodes follow the main router's channels, so its scan is the one that matters.
+            if self.is_primary and self.wifi_bands:
+                radios = {i: r.chanspec for i, r in snap.radios.items() if r.chanspec}
+                acs = await self.conn.run(commands.acs_snapshot(list(self.wifi_bands)))
+                self.store.set(self.node, "channels", acs_samples(self.node, acs, self.wifi_bands, radios))
+
+    async def _port_devices(self) -> None:
+        """Which device or mesh node is on each of this node's Ethernet ports (needs the main router's port file)."""
+        ifnames = self.shared.port_ifnames.get(self.node)
+        if not ifnames:
+            return
+        fdb = parsers.parse_bridge_fdb(await self.conn.run(commands.bridge_fdb()))
+        sh = self.shared
+        self.store.set(
+            self.node,
+            "port_devices",
+            port_device_samples(
+                self.node,
+                ifnames,
+                fdb,
+                sh.node_macs,
+                self.store.node_names,
+                sh.hostnames,
+                sh.client_ips,
+                sh.devices.get(),
+                sh.primary_node,
+            ),
+        )
 
     def _syslog(self, text: str) -> list[Sample | None]:
         """Counters of known events in the router log, from lines new since the last poll."""
@@ -648,6 +770,12 @@ class NodePoller:
             self.metrics.parse_failures.labels(self.node, "ports").inc()
             return []
         nodes, _ = node_labels(self.node, nv.get("lan_hwaddr", "").upper(), self.shared.mesh_nodes, {})
+        ifnames: dict[str, dict[str, str]] = {}
+        for p in ports:
+            if p.ifname:
+                ifnames.setdefault(nodes.get(p.node_mac, p.node_mac), {})[p.ifname] = p.port
+        self.shared.port_ifnames, self.shared.node_macs = ifnames, dict(nodes)
+        self.shared.primary_node = self.node
         out: list[Sample | None] = []
         for p in ports:
             lab = {"node": nodes.get(p.node_mac, p.node_mac), "port": p.port}

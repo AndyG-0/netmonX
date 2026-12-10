@@ -1,0 +1,14 @@
+@@brif
+eth1 0x1
+eth2 0x2
+eth3 0x3
+wl0.1 0x7
+@@fdb
+port no	mac addr		is local?	ageing timer
+  2	00:11:32:aa:00:01	no		   7.54
+  2	04:d9:f5:aa:bb:01	yes		   0.00
+  3	04:d9:f5:aa:bb:02	no		   0.82
+  3	b8:27:eb:00:00:05	no		   6.17
+  3	d0:50:99:00:00:09	no		   6.17
+  3	d0:50:99:00:00:09	no		   9.00
+  7	5e:11:22:33:44:55	no		   1.20

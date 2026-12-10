@@ -86,6 +86,188 @@
   "panels": [
     {
       "type": "table",
+      "title": "Recommendations",
+      "description": "Things worth changing, worked out by Prometheus from what the collector sees (config/prometheus/rules/recommendations.yml): crowded or overlapping Wi-Fi channels (with the quietest channel from the router's own scan), busy or noisy radios, Ethernet ports below gigabit (with what's plugged in), and Wi-Fi devices stuck on a weak signal or on 2.4 GHz. Wi-Fi and port suggestions also notify through the \"Recommendation\" alert once they've held for an hour.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "netmonx_recommendation{notify=\"true\"} or label_replace(absent(netmonx_recommendation{notify=\"true\"}), \"problem\", \"Nothing to change right now\", \"\", \"\")",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "node": true,
+              "iface": true,
+              "radio": true,
+              "band": true,
+              "port": true,
+              "mac": true,
+              "hostname": true,
+              "kind": true,
+              "notify": true,
+              "slow_ok": true,
+              "Value": true
+            },
+            "renameByName": {
+              "node_name": "Node",
+              "where": "Where",
+              "problem": "Problem",
+              "suggested": "Suggested channel",
+              "connected": "Plugged in",
+              "advice": "What to do"
+            },
+            "indexByName": {
+              "node_name": 0,
+              "where": 1,
+              "problem": 2,
+              "suggested": 3,
+              "connected": 4,
+              "advice": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "What to do"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Problem"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Node"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Where"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Suggested channel"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Plugged in"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Problem",
+            "desc": false
+          }
+        ]
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
+      "type": "table",
       "title": "Nodes",
       "description": "",
       "datasource": {
@@ -262,10 +444,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 1,
+      "id": 2,
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 10,
         "w": 24,
         "h": 6
       }
@@ -319,10 +501,10 @@
           "sort": "desc"
         }
       },
-      "id": 2,
+      "id": 3,
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 16,
         "w": 8,
         "h": 8
       }
@@ -376,10 +558,10 @@
           "sort": "desc"
         }
       },
-      "id": 3,
+      "id": 4,
       "gridPos": {
         "x": 8,
-        "y": 6,
+        "y": 16,
         "w": 8,
         "h": 8
       }
@@ -432,10 +614,10 @@
           "sort": "desc"
         }
       },
-      "id": 4,
+      "id": 5,
       "gridPos": {
         "x": 16,
-        "y": 6,
+        "y": 16,
         "w": 8,
         "h": 8
       }
@@ -489,10 +671,10 @@
           "sort": "desc"
         }
       },
-      "id": 5,
+      "id": 6,
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 24,
         "w": 8,
         "h": 8
       }
@@ -555,10 +737,10 @@
           "sort": "desc"
         }
       },
-      "id": 6,
+      "id": 7,
       "gridPos": {
         "x": 8,
-        "y": 14,
+        "y": 24,
         "w": 8,
         "h": 8
       }
@@ -612,10 +794,10 @@
           "sort": "desc"
         }
       },
-      "id": 7,
+      "id": 8,
       "gridPos": {
         "x": 16,
-        "y": 14,
+        "y": 24,
         "w": 8,
         "h": 8
       }
@@ -677,10 +859,10 @@
           "sort": "desc"
         }
       },
-      "id": 8,
+      "id": 9,
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 32,
         "w": 16,
         "h": 9
       }
@@ -743,10 +925,10 @@
           "sort": "desc"
         }
       },
-      "id": 9,
+      "id": 10,
       "gridPos": {
         "x": 16,
-        "y": 22,
+        "y": 32,
         "w": 8,
         "h": 9
       }
@@ -826,10 +1008,10 @@
           "sort": "desc"
         }
       },
-      "id": 10,
+      "id": 11,
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 41,
         "w": 24,
         "h": 8
       }
@@ -837,11 +1019,11 @@
     {
       "type": "row",
       "title": "Wi-Fi radios",
-      "id": 11,
+      "id": 12,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 49,
         "w": 24,
         "h": 1
       },
@@ -1074,10 +1256,10 @@
           }
         ]
       },
-      "id": 12,
+      "id": 13,
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 50,
         "w": 24,
         "h": 7
       }
@@ -1131,10 +1313,10 @@
           "sort": "desc"
         }
       },
-      "id": 13,
+      "id": 14,
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 57,
         "w": 8,
         "h": 8
       }
@@ -1188,10 +1370,10 @@
           "sort": "desc"
         }
       },
-      "id": 14,
+      "id": 15,
       "gridPos": {
         "x": 8,
-        "y": 47,
+        "y": 57,
         "w": 8,
         "h": 8
       }
@@ -1244,10 +1426,10 @@
           "sort": "desc"
         }
       },
-      "id": 15,
+      "id": 16,
       "gridPos": {
         "x": 16,
-        "y": 47,
+        "y": 57,
         "w": 8,
         "h": 8
       }
@@ -1255,7 +1437,7 @@
     {
       "type": "state-timeline",
       "title": "Channel",
-      "description": "Primary channel per radio over time; a change is a DFS move, auto channel or a manual change.",
+      "description": "Primary channel per radio over time; a change is a DFS move, auto channel or a manual change. 6 radios per page: use the pager under the timeline for the rest.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1266,8 +1448,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "asus_wifi_channel{node=~\"$node\"}",
-          "legendFormat": "{{node_name}} {{iface}}",
+          "expr": "asus_wifi_channel{node=~\"$node\"} * on (node, iface) group_left (band) max by (node, iface, band) (asus_wifi_radio_info{node=~\"$node\"})",
+          "legendFormat": "{{node_name}} {{band}} ({{iface}})",
           "refId": "A"
         }
       ],
@@ -1287,24 +1469,439 @@
           "showLegend": true,
           "displayMode": "list",
           "placement": "bottom"
-        }
+        },
+        "perPage": 6
       },
-      "id": 16,
+      "id": 17,
       "gridPos": {
         "x": 0,
-        "y": 55,
+        "y": 65,
         "w": 24,
-        "h": 7
+        "h": 12
+      }
+    },
+    {
+      "type": "table",
+      "title": "Channel advice (main router's channel scan)",
+      "description": "From the router's automatic channel picker (acsd, `acs_cli2 dump`): how many other networks overlap each channel in its last scan. On 2.4 GHz only 1, 6 and 11 are suggested, the three channels that don't overlap each other; anything within 4 channels counts as overlapping. To change: Wireless > General on the main router (set the control channel by hand; AiMesh nodes follow). See Recommendations at the top for when it's worth it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, iface, radio, band) ((asus_wifi_channel and on (node, iface) asus_wifi_current_channel_neighbors) * on (node, iface) group_left (band) max by (node, iface, band) (asus_wifi_radio_info))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, iface, radio, band) (asus_wifi_current_channel_neighbors)",
+          "legendFormat": "",
+          "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, iface, radio, band, suggested) (label_replace(asus_wifi_channel_suggested, \"suggested\", \"$1\", \"channel\", \"(.*)\"))",
+          "legendFormat": "",
+          "refId": "C",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, iface, radio, band) ((avg_over_time(asus_wifi_airtime_percent{stat=\"obss\"}[1h]) and on (node, iface) asus_wifi_current_channel_neighbors) * on (node, iface) group_left (band) max by (node, iface, band) (asus_wifi_radio_info))",
+          "legendFormat": "",
+          "refId": "D",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "node": true,
+              "iface": true,
+              "radio": true
+            },
+            "renameByName": {
+              "node_name": "Node",
+              "band": "Band",
+              "Value #A": "Channel",
+              "Value #B": "Networks on it",
+              "suggested": "Quietest",
+              "Value #C": "Networks there",
+              "Value #D": "Neighbour airtime (1h)"
+            },
+            "indexByName": {
+              "node_name": 0,
+              "band": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "suggested": 4,
+              "Value #C": 5,
+              "Value #D": 6
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Node"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Neighbour airtime (1h)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "value": null,
+                      "color": "green"
+                    },
+                    {
+                      "value": 15,
+                      "color": "yellow"
+                    },
+                    {
+                      "value": 30,
+                      "color": "red"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Quietest"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Band",
+            "desc": false
+          }
+        ]
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 14,
+        "h": 8
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Networks per channel: 2.4 GHz",
+      "description": "Other networks that overlap each 2.4 GHz channel (within 4 channels), from the main router's last scan. Lower is better.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (channel) (asus_wifi_channel_neighbors{band=\"2.4 GHz\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Networks"
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "channel",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "channel",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "channel",
+                "destinationType": "string"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "channel",
+        "orientation": "vertical",
+        "showValue": "always",
+        "barWidth": 0.8,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "id": 19,
+      "gridPos": {
+        "x": 14,
+        "y": 77,
+        "w": 5,
+        "h": 8
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Networks per channel: 5 GHz",
+      "description": "Other networks on each 5 GHz channel the radios scan (including wider networks that cover it), from the main router's last scan.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (channel) (asus_wifi_channel_neighbors{band=\"5 GHz\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Networks"
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "channel",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "channel",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "channel",
+                "destinationType": "string"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "channel",
+        "orientation": "vertical",
+        "showValue": "always",
+        "barWidth": 0.8,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "id": 20,
+      "gridPos": {
+        "x": 19,
+        "y": 77,
+        "w": 5,
+        "h": 8
       }
     },
     {
       "type": "row",
       "title": "Security & VPN",
-      "id": 17,
+      "id": 21,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 85,
         "w": 24,
         "h": 1
       },
@@ -1402,10 +1999,10 @@
           }
         ]
       },
-      "id": 18,
+      "id": 22,
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 86,
         "w": 8,
         "h": 8
       }
@@ -1457,10 +2054,10 @@
         "textMode": "auto",
         "justifyMode": "center"
       },
-      "id": 19,
+      "id": 23,
       "gridPos": {
         "x": 8,
-        "y": 63,
+        "y": 86,
         "w": 4,
         "h": 4
       }
@@ -1517,10 +2114,10 @@
         "textMode": "auto",
         "justifyMode": "center"
       },
-      "id": 20,
+      "id": 24,
       "gridPos": {
         "x": 12,
-        "y": 63,
+        "y": 86,
         "w": 4,
         "h": 4
       }
@@ -1601,10 +2198,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 21,
+      "id": 25,
       "gridPos": {
         "x": 0,
-        "y": 71,
+        "y": 94,
         "w": 16,
         "h": 8
       }
@@ -1733,10 +2330,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 22,
+      "id": 26,
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 102,
         "w": 16,
         "h": 8
       }
@@ -1799,10 +2396,10 @@
           "sort": "desc"
         }
       },
-      "id": 23,
+      "id": 27,
       "gridPos": {
         "x": 16,
-        "y": 79,
+        "y": 102,
         "w": 8,
         "h": 8
       }
@@ -1810,11 +2407,11 @@
     {
       "type": "row",
       "title": "Topology",
-      "id": 24,
+      "id": 28,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 110,
         "w": 24,
         "h": 1
       },
@@ -1871,10 +2468,10 @@
         "nodes": {},
         "edges": {}
       },
-      "id": 25,
+      "id": 29,
       "gridPos": {
         "x": 0,
-        "y": 88,
+        "y": 111,
         "w": 24,
         "h": 16
       }
@@ -1882,11 +2479,11 @@
     {
       "type": "row",
       "title": "Ethernet ports",
-      "id": 26,
+      "id": 30,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 104,
+        "y": 127,
         "w": 24,
         "h": 1
       },
@@ -1895,7 +2492,7 @@
     {
       "type": "table",
       "title": "Port link speed",
-      "description": "Every node's Ethernet ports, from the main router's /tmp/diag_port_status.json (what the web UI shows). W0 is the WAN or wired-backhaul port. 100 or 10 Mbit/s on a gigabit port usually means a bad cable, a 2-pair cable or a slow device on the other end.",
+      "description": "Every node's Ethernet ports, from the main router's /tmp/diag_port_status.json (what the web UI shows). W0 is the WAN or wired-backhaul port. 100 or 10 Mbit/s on a gigabit port usually means a bad cable, a 2-pair cable or a slow device on the other end.\n\nPlugged in comes from each node's LAN bridge MAC table (`brctl showmacs br0`, mesh nodes need MESH_SSH): a mesh node, the one device on the port (click its MAC), or a count when it's a switch. Empty with a link: the device hasn't sent anything lately.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1906,7 +2503,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (node, node_name, port) (asus_port_link_speed_mbps{node=~\"$node\"})",
+          "expr": "max by (node, node_name, port) (asus_port_link_speed_mbps{node=~\"$node\"}) * on (node, port) group_left (connected, mac) max by (node, port, connected, mac) (asus_port_neighbor_info{node=~\"$node\"}) or (max by (node, node_name, port) (asus_port_link_speed_mbps{node=~\"$node\"}) unless on (node, port) max by (node, port, connected, mac) (asus_port_neighbor_info{node=~\"$node\"}))",
           "legendFormat": "",
           "refId": "A",
           "instant": true,
@@ -1921,6 +2518,18 @@
           "expr": "max by (node, node_name, port) (asus_port_max_speed_mbps{node=~\"$node\"})",
           "legendFormat": "",
           "refId": "B",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (node, node_name, port) (asus_port_devices{node=~\"$node\"})",
+          "legendFormat": "",
+          "refId": "D",
           "instant": true,
           "range": false,
           "format": "table"
@@ -1942,7 +2551,19 @@
               "node_name": "Node",
               "port": "Port",
               "Value #A": "Linked at",
-              "Value #B": "Port can do"
+              "Value #B": "Port can do",
+              "connected": "Plugged in",
+              "mac": "MAC",
+              "Value #D": "MACs seen"
+            },
+            "indexByName": {
+              "node_name": 0,
+              "port": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "connected": 4,
+              "mac": 5,
+              "Value #D": 6
             }
           }
         }
@@ -2018,6 +2639,47 @@
                 "value": "Mbits"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAC"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Device details",
+                    "url": "/d/netmonx-device?var-mac=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MACs seen"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Plugged in"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
           }
         ]
       },
@@ -2031,11 +2693,11 @@
           }
         ]
       },
-      "id": 27,
+      "id": 31,
       "gridPos": {
         "x": 0,
-        "y": 105,
-        "w": 10,
+        "y": 128,
+        "w": 15,
         "h": 10
       }
     },
@@ -2088,22 +2750,22 @@
           "sort": "desc"
         }
       },
-      "id": 28,
+      "id": 32,
       "gridPos": {
-        "x": 10,
-        "y": 105,
-        "w": 14,
+        "x": 15,
+        "y": 128,
+        "w": 9,
         "h": 10
       }
     },
     {
       "type": "row",
       "title": "Router events (from the router log)",
-      "id": 29,
+      "id": 33,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 115,
+        "y": 138,
         "w": 24,
         "h": 1
       },
@@ -2165,10 +2827,10 @@
           "values": false
         }
       },
-      "id": 30,
+      "id": 34,
       "gridPos": {
         "x": 0,
-        "y": 116,
+        "y": 139,
         "w": 8,
         "h": 10
       }
@@ -2222,10 +2884,10 @@
           "sort": "desc"
         }
       },
-      "id": 31,
+      "id": 35,
       "gridPos": {
         "x": 8,
-        "y": 116,
+        "y": 139,
         "w": 8,
         "h": 10
       }
@@ -2279,10 +2941,10 @@
           "sort": "desc"
         }
       },
-      "id": 32,
+      "id": 36,
       "gridPos": {
         "x": 16,
-        "y": 116,
+        "y": 139,
         "w": 8,
         "h": 10
       }
@@ -2290,11 +2952,11 @@
     {
       "type": "row",
       "title": "Collector",
-      "id": 33,
+      "id": 37,
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 126,
+        "y": 149,
         "w": 24,
         "h": 1
       },
@@ -2349,10 +3011,10 @@
           "sort": "desc"
         }
       },
-      "id": 34,
+      "id": 38,
       "gridPos": {
         "x": 0,
-        "y": 127,
+        "y": 150,
         "w": 12,
         "h": 8
       }
@@ -2424,10 +3086,10 @@
           "sort": "desc"
         }
       },
-      "id": 35,
+      "id": 39,
       "gridPos": {
         "x": 12,
-        "y": 127,
+        "y": 150,
         "w": 12,
         "h": 8
       }

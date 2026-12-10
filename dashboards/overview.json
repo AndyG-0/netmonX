@@ -831,6 +831,188 @@
       }
     },
     {
+      "type": "table",
+      "title": "Recommendations",
+      "description": "Things worth changing, worked out by Prometheus from what the collector sees (config/prometheus/rules/recommendations.yml): crowded or overlapping Wi-Fi channels (with the quietest channel from the router's own scan), busy or noisy radios, Ethernet ports below gigabit (with what's plugged in), and Wi-Fi devices stuck on a weak signal or on 2.4 GHz. Wi-Fi and port suggestions also notify through the \"Recommendation\" alert once they've held for an hour.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "netmonx_recommendation{} or label_replace(absent(netmonx_recommendation{}), \"problem\", \"Nothing to change right now\", \"\", \"\")",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "node": true,
+              "iface": true,
+              "radio": true,
+              "band": true,
+              "port": true,
+              "mac": true,
+              "hostname": true,
+              "kind": true,
+              "notify": true,
+              "slow_ok": true,
+              "Value": true
+            },
+            "renameByName": {
+              "node_name": "Node",
+              "where": "Where",
+              "problem": "Problem",
+              "suggested": "Suggested channel",
+              "connected": "Plugged in",
+              "advice": "What to do"
+            },
+            "indexByName": {
+              "node_name": 0,
+              "where": 1,
+              "problem": 2,
+              "suggested": 3,
+              "connected": 4,
+              "advice": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "What to do"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Problem"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Node"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Where"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Suggested channel"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Plugged in"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Problem",
+            "desc": false
+          }
+        ]
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
       "type": "timeseries",
       "title": "Internet latency: router vs. LAN",
       "description": "Router pings leave out your Wi-Fi and LAN. If the LAN lines spike but the router lines don't, the problem is inside your home network.",
@@ -897,10 +1079,10 @@
           "sort": "desc"
         }
       },
-      "id": 14,
+      "id": 15,
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 18,
         "w": 16,
         "h": 9
       }
@@ -963,10 +1145,10 @@
           "sort": "desc"
         }
       },
-      "id": 15,
+      "id": 16,
       "gridPos": {
         "x": 16,
-        "y": 8,
+        "y": 18,
         "w": 8,
         "h": 9
       }
@@ -1028,10 +1210,10 @@
           "sort": "desc"
         }
       },
-      "id": 16,
+      "id": 17,
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 27,
         "w": 16,
         "h": 8
       }
@@ -1112,10 +1294,10 @@
           "placement": "bottom"
         }
       },
-      "id": 17,
+      "id": 18,
       "gridPos": {
         "x": 16,
-        "y": 17,
+        "y": 27,
         "w": 8,
         "h": 8
       }

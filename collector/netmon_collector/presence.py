@@ -133,6 +133,7 @@ class DeviceMeta:
     owner: str = ""
     type: str = ""
     alert_offline_hours: float | None = None
+    slow_link_ok: bool = False  # a 10/100 Mbit/s Ethernet link is normal for it (printer, smart hub...)
 
 
 def _norm_mac(mac: str) -> str:
@@ -140,7 +141,7 @@ def _norm_mac(mac: str) -> str:
 
 
 def parse_devices(data) -> dict[str, DeviceMeta]:
-    """`{"devices": {MAC: {name, owner, type, alert_offline_hours}}}`; bad entries are skipped."""
+    """`{"devices": {MAC: {name, owner, type, alert_offline_hours, slow_link_ok}}}`; bad entries are skipped."""
     out: dict[str, DeviceMeta] = {}
     devices = (data or {}).get("devices") if isinstance(data, dict) else None
     if not isinstance(devices, dict):
@@ -157,6 +158,7 @@ def parse_devices(data) -> dict[str, DeviceMeta]:
             owner=str(attrs.get("owner", "") or ""),
             type=str(attrs.get("type", "") or ""),
             alert_offline_hours=hours,
+            slow_link_ok=attrs.get("slow_link_ok") in (True, "true", "yes", 1, "1"),
         )
     return out
 
