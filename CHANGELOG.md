@@ -9,6 +9,9 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+### Fixed
+- "Ethernet port linked slower than before" never evaluated in 0.3.1: a comment at the start of its query turned the whole query into a comment.
+
 ## [0.3.1] - 2026-12-10
 
 ### Added
