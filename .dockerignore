@@ -1,0 +1,8 @@
+# Build context for images/*/Dockerfile (the repository root). Only what the images copy; never .env or secrets/.
+*
+!config/grafana/
+!config/prometheus/
+!config/blackbox/
+!scripts/build_dashboards.py
+!images/
+config/prometheus/tests/

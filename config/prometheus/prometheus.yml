@@ -6,7 +6,8 @@ global:
 rule_files:
   - /etc/prometheus/rules/*.yml
 
-# Jobs whose target depends on how the stack runs (speedtest: see docker-compose.podman.yml).
+# Jobs whose target depends on how the stack runs. The netmonx-prometheus image also has prometheus-pasta.yml,
+# the same file with scrape-pasta.d here, for docker-compose.podman.yml.
 scrape_config_files:
   - /etc/prometheus/scrape.d/*.yml
 
@@ -15,7 +16,7 @@ scrape_configs:
     static_configs:
       - targets: ["asus-collector:9877"]
 
-  # LAN-side pings. Edit targets in config/smokeping/config.yml.
+  # LAN-side pings. Targets: SMOKEPING_INTERNET and SMOKEPING_LOCAL in .env.
   - job_name: smokeping
     static_configs:
       - targets: ["smokeping:9374"]

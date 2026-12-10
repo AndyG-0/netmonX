@@ -82,14 +82,14 @@
     {
       "title": "NetAlertX",
       "type": "link",
-      "url": "http://192.168.50.10:20211",
+      "url": "@@NETALERTX_URL@@",
       "targetBlank": true,
       "icon": "external link"
     },
     {
       "title": "Speedtest Tracker",
       "type": "link",
-      "url": "http://192.168.50.10:18765",
+      "url": "@@SPEEDTEST_APP_URL@@",
       "targetBlank": true,
       "icon": "external link"
     }
@@ -3038,7 +3038,7 @@
       "title": "Device discovery",
       "options": {
         "mode": "markdown",
-        "content": "Full device inventory, new-device alerts and presence history are in **[NetAlertX](http://192.168.50.10:20211)**.\n\nNames come from the Asus app and DHCP. Name devices in the Asus app to make this page easier to read."
+        "content": "Full device inventory, new-device alerts and presence history are in **[NetAlertX](@@NETALERTX_URL@@)**.\n\nNames come from the Asus app and DHCP. Name devices in the Asus app to make this page easier to read."
       },
       "id": 41,
       "gridPos": {

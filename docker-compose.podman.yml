@@ -14,7 +14,10 @@ services:
   iperf3:
     network_mode: pasta
 
-  # speedtest-tracker is now off the compose network: scrape it through its port on the host.
+  # speedtest-tracker is now off the compose network: scrape it through its port on the host. The image has a
+  # second config for this (prometheus-pasta.yml), so no files from the repository are needed.
   prometheus:
-    volumes:
-      - ./config/prometheus/speedtest/pasta.yml:/etc/prometheus/scrape.d/speedtest.yml:ro
+    command:
+      - --config.file=/etc/prometheus/prometheus-pasta.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-365d}

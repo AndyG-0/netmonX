@@ -1,0 +1,6 @@
+# Known non-secrets in history (gitleaks fingerprints: commit:file:rule:line).
+# d1bd39a: throwaway Grafana passwords for the CI smoke and e2e tests ("smoke", and "dev" from dev/dev.env),
+# written as curl -u literals; replaced by variables in the next commit.
+d1bd39a877cc14a3f7fe658fda410eb5e98b52c6:.github/workflows/ci.yml:curl-auth-user:124
+d1bd39a877cc14a3f7fe658fda410eb5e98b52c6:scripts/smoke-test.sh:curl-auth-user:51
+d1bd39a877cc14a3f7fe658fda410eb5e98b52c6:scripts/smoke-test.sh:curl-auth-user:55

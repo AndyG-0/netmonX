@@ -1,4 +1,6 @@
-# Weekly dependency updates, grouped to keep the PR count down.
+# Dependency updates. Base images and compose images are checked daily so the edge channel follows upstream;
+# libraries and actions weekly, grouped. Patch and minor updates merge by themselves once "ci passed" is green
+# (.github/workflows/dependabot-automerge.yml); majors wait for a person. See RELEASING.md.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -6,31 +8,40 @@ updates:
     schedule: { interval: weekly }
     labels: [dependencies]
     groups:
-      actions: { patterns: ["*"] }
+      # Majors in their own PR, so they don't hold back the updates that merge by themselves.
+      actions: { patterns: ["*"], update-types: [minor, patch] }
+      actions-major: { patterns: ["*"], update-types: [major] }
 
   - package-ecosystem: pip
     directory: /collector
     schedule: { interval: weekly }
     labels: [dependencies]
     groups:
-      python: { patterns: ["*"] }
+      # Majors in their own PR, so they don't hold back the updates that merge by themselves.
+      python: { patterns: ["*"], update-types: [minor, patch] }
+      python-major: { patterns: ["*"], update-types: [major] }
     ignore:
       # Pinned on purpose: 47+ crashes ("Illegal instruction") on some ARM VMs. See README.
       - dependency-name: cryptography
         versions: [">=47"]
 
+  # FROM lines of every image netmonX publishes: Grafana, Prometheus and blackbox_exporter releases reach the
+  # netmonx-grafana/-prometheus/-blackbox images this way.
   - package-ecosystem: docker
-    directories: [/collector, /dev/fake-router]
-    schedule: { interval: weekly }
+    directories: [/collector, /images/grafana, /images/prometheus, /images/blackbox, /dev/fake-router]
+    schedule: { interval: daily }
     labels: [dependencies]
     ignore:
       # Stay on Python 3.12 until it's bumped deliberately (pyproject requires-python too).
       - dependency-name: python
         update-types: [version-update:semver-minor, version-update:semver-major]
 
+  # Images used as they are: smokeping, Speedtest Tracker, iperf3 (alpine), Pushgateway, NetAlertX.
   - package-ecosystem: docker-compose
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: daily }
     labels: [dependencies]
     groups:
-      compose: { patterns: ["*"] }
+      # Majors in their own PR, so they don't hold back the updates that merge by themselves.
+      compose: { patterns: ["*"], update-types: [minor, patch] }
+      compose-major: { patterns: ["*"], update-types: [major] }
