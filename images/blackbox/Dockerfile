@@ -1,6 +1,6 @@
 # netmonx-blackbox: blackbox_exporter with netmonX's probe modules (DNS lookup, HTTP, ICMP) built in.
 # Build from the repository root: docker build -f images/blackbox/Dockerfile .
-FROM prom/blackbox-exporter:v0.29.0
+FROM prom/blackbox-exporter:v0.30.0
 
 # Set by CI: the release version, or <version>+edge.<sha> for builds of main.
 ARG VERSION=
