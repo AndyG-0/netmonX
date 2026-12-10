@@ -33,6 +33,8 @@ mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`
   `SMOKEPING_LOCAL`).
 
 ### Changed
+- The netmonX images use `pull_policy: always`, so `up` always runs the newest build of the chosen channel.
+  podman-compose doesn't recreate containers for a new image: use `up -d --force-recreate`.
 - The committed dashboards are templates: their NetAlertX and Speedtest links are filled in by `netmonx-grafana`
   at startup, from `.env`. `scripts/build_dashboards.py` no longer reads `.env` (pass `--netalertx-url` and
   `--speedtest-url` for ready-made dashboards).
