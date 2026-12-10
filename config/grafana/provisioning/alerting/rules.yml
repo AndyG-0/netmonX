@@ -669,8 +669,8 @@ groups:
             model:
               refId: A
               instant: true
+              # max by: a node renamed during the day (node_name) would otherwise match twice.
               expr: >-
-                # max by: a node renamed during the day (node_name) would otherwise match twice.
                 (asus_port_link_speed_mbps > 0 < on (node, port) max by (node, port) (max_over_time(asus_port_link_speed_mbps[1d])))
                 * on (node, port) group_left (connected) asus_port_neighbor_info
                 or (asus_port_link_speed_mbps > 0 < on (node, port) max by (node, port) (max_over_time(asus_port_link_speed_mbps[1d])))
