@@ -57,6 +57,14 @@ def make(conn, primary=True):
     return poller, store, shared
 
 
+def sample(text: str, series: str) -> float:
+    """The value of one series (name and labels exactly as exposed) in exposition text."""
+    for line in text.splitlines():
+        if line.startswith(series + " "):
+            return float(line.split(" ")[1])
+    raise AssertionError(f"{series} not in output")
+
+
 def render(store, names: bool = False) -> str:
     """Exposition text; without the node_name label unless names=True, to keep the assertions short."""
     reg = CollectorRegistry()
@@ -92,7 +100,8 @@ def test_full_cycle_primary():
     assert 'asus_firmware_update_available{latest="3.0.0.4.388_25000-gabcdef0",node="192.168.50.1"} 1.0' in text
     assert 'asus_ipv6_enabled{node="192.168.50.1"} 0.0' in text
     assert "asus_dualwan_info" not in text
-    assert 'asus_wan_receive_bytes_total{iface="eth0",node="192.168.50.1"} 9.8213876123e+010' in text
+    # Compared as a number: prometheus-client versions write large floats differently (9.82e+010 vs 9.82e+10).
+    assert sample(text, 'asus_wan_receive_bytes_total{iface="eth0",node="192.168.50.1"}') == 98213876123
     assert 'asus_ping_loss_ratio{node="192.168.50.1",role="isp_gateway",target="73.12.34.1"} 0.2' in text
     # Two bursts of 5 sent / 4 received accumulate.
     assert 'asus_ping_packets_sent_total{node="192.168.50.1",role="internet",target="8.8.8.8"} 10.0' in text
