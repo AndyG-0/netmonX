@@ -12,6 +12,7 @@ services:
   asus-collector:
     build: ./collector
     image: netmonx-collector:dev
+    pull_policy: build
     depends_on: [fake-router]
     volumes:
       - ./secrets/dev_key:/run/secrets/router_key:ro
@@ -19,14 +20,18 @@ services:
   prometheus:
     build: { context: ., dockerfile: images/prometheus/Dockerfile }
     image: netmonx-prometheus:dev
+    pull_policy: build
 
   grafana:
     build: { context: ., dockerfile: images/grafana/Dockerfile }
     image: netmonx-grafana:dev
+    pull_policy: build
 
   blackbox:
     build: { context: ., dockerfile: images/blackbox/Dockerfile }
     image: netmonx-blackbox:dev
+    pull_policy: build
 
   digest:
     image: netmonx-collector:dev
+    pull_policy: never  # built by asus-collector above
