@@ -10,7 +10,7 @@ COPY scripts/build_dashboards.py scripts/
 RUN python3 scripts/build_dashboards.py --out /out/netalertx >/dev/null \
     && python3 scripts/build_dashboards.py --netalertx-url "" --out /out/plain >/dev/null
 
-FROM grafana/grafana:13.2.4
+FROM grafana/grafana:13.3.2
 
 # Set by CI: the release version, or <version>+edge.<sha> for builds of main.
 ARG VERSION=
