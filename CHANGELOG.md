@@ -9,6 +9,8 @@ under the new version when you cut a release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-10
+
 ### Fixed
 - "Ethernet port linked slower than before" never evaluated in 0.3.1: a comment at the start of its query turned the whole query into a comment.
 
@@ -106,6 +108,7 @@ under the new version when you cut a release.
 - Presence: a wired device that AiMesh reports under a different node no longer counts as a roam.
 - Rootless podman 4.x: speed test uploads capped by slirp4netns (90–650 Mbps on a 1 Gbps line). New `docker-compose.podman.yml` runs Speedtest Tracker on pasta (940 Mbps).
 
-[Unreleased]: https://github.com/AndyG-0/netmonX/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/AndyG-0/netmonX/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/AndyG-0/netmonX/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/AndyG-0/netmonX/compare/v0.2.0...v0.3.1
 [0.2.0]: https://github.com/AndyG-0/netmonX/releases/tag/v0.2.0
