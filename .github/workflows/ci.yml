@@ -125,7 +125,9 @@ jobs:
           exit 1
       - name: Grafana serves the dashboards with data
         run: |
-          api() { curl -sf -u admin:dev "localhost:3000$1"; }
+          # The fake-router stack's throwaway password, from dev/dev.env.
+          pw=$(sed -n 's/^GRAFANA_ADMIN_PASSWORD=//p' dev/dev.env)
+          api() { curl -sf --user "admin:$pw" "localhost:3000$1" "${@:2}"; }
           want=$(find dashboards -name '*.json' | wc -l)
           # Grafana has no healthcheck for --wait: give it time to start and provision.
           for _ in $(seq 90); do n=$(api '/api/search?type=dash-db' | jq length 2>/dev/null) && ((n == want)) && break; sleep 2; done

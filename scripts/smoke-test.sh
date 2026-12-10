@@ -45,15 +45,17 @@ case $kind in
     ;;
 
   grafana)
-    run -p "127.0.0.1:$port:3000" -e GF_SECURITY_ADMIN_PASSWORD=smoke \
+    pw=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')  # a throwaway admin password for this run
+    run -p "127.0.0.1:$port:3000" -e "GF_SECURITY_ADMIN_PASSWORD=$pw" \
       -e NETALERTX_URL=http://nas.example:20211 -e SPEEDTEST_APP_URL=http://nas.example:18765 \
       -e ALERT_NTFY_URL=https://ntfy.example/smoke "$image"
-    api() { curl -sf -u admin:smoke "localhost:$port$1"; }
+    api() { curl -sf --user "admin:$pw" "localhost:$port$1"; }
     wait_for 120 api /api/health || fail "Grafana didn't start"
     want=$(find dashboards -name '*.json' | wc -l | tr -d ' ')
     # Provisioning finishes a moment after the API answers.
-    wait_for 30 sh -c "[ \"\$(curl -sf -u admin:smoke 'localhost:$port/api/search?type=dash-db' | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')\" = $want ]" \
-      || fail "expected $want dashboards"
+    count() { api '/api/search?type=dash-db' | json 'len(d)'; }
+    for _ in $(seq 30); do [[ $(count 2>/dev/null) == "$want" ]] && break; sleep 1; done
+    [[ $(count) == "$want" ]] || fail "expected $want dashboards"
     for uid in $(api '/api/search?type=dash-db' | json '" ".join(x["uid"] for x in d)'); do
       body=$(api "/api/dashboards/uid/$uid")
       grep -q '@@' <<<"$body" && fail "dashboard $uid still has a placeholder"
