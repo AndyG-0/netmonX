@@ -167,7 +167,9 @@ run_collector() {  # run_collector [fake]
 check() {
   venv
   local py=collector/.venv/bin tmp
-  info "ruff";            (cd collector && .venv/bin/ruff check . && .venv/bin/ruff format --check .)
+  info "ruff";            (cd collector && .venv/bin/ruff check . && .venv/bin/ruff format --check . \
+                            && .venv/bin/ruff check --config pyproject.toml ../.preview \
+                            && .venv/bin/ruff format --check --config pyproject.toml ../.preview)
   info "pytest";          (cd collector && .venv/bin/pytest -q)
   info "dashboards";      for f in dashboards/*.json; do $py/python -m json.tool "$f" >/dev/null || die "bad JSON: $f"; done
   # dashboards/ must match the generator: templates with @@...@@ placeholders for the links, no site URLs.

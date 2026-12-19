@@ -11,6 +11,10 @@ startup_timeout_s = 600        # first build on an N100: the collector and stand
 # A week of made-up history for every series the running stack exports (written once per fresh volume).
 seed = "history: python -m netmon_collector.preview.seed"
 login = "Dashboards open without a login; to edit, log in as admin / netmonx-demo (fake data only)"
+# Smoke tests after the seed (.preview/e2e/smoke.py): stack up, fake router read, history there, every panel query
+# runs, demo login. Read-only, a few seconds.
+e2e = "e2e: python -I smoke.py"
+e2e_timeout_s = 120
 
 [expose.grafana]
 port = 3000
