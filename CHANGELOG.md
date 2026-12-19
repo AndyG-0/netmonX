@@ -21,6 +21,7 @@ mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`
 - Per-PR preview copies (`.preview/`, claude-queue's contract): the branch's collector, Prometheus and Grafana against the
   fake router and stand-ins, with a week of made-up history and a demo login. Nothing real is probed. The fake router
   now uses documentation-range addresses and can fake `ping`/`traceroute` (`FAKE_NETWORK=1`).
+- An e2e smoke suite for those previews (`.preview/e2e/smoke.py`), run by the runner after the seed.
 - Images `netmonx-grafana` (dashboards, alert rules, datasource), `netmonx-prometheus` (scrape config, recording
   rules) and `netmonx-blackbox` (probe modules), built and tagged with the collector. An install is now
   `docker-compose.yml` plus `.env`; both are attached to each GitHub Release (`env.example`).

@@ -137,6 +137,17 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
 
+  # The e2e smoke suite (preview.toml `e2e`): only `compose run` starts it, after the seed, never `up`. Read-only
+  # checks against the published Grafana and Prometheus addresses, the way a browser reaches them.
+  e2e:
+    build:
+      context: e2e
+    profiles: ["e2e"]
+    environment:
+      GRAFANA_URL: ${PREVIEW_URL_GRAFANA}
+      PROMETHEUS_URL: ${PREVIEW_URL_PROMETHEUS}
+      PREVIEW_ID: ${PREVIEW_ID}
+
 volumes:
   router_keys:
   collector_state:
