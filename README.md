@@ -361,7 +361,27 @@ stack, collector included, against the fake router (CI's end-to-end job). It use
 `netmonx`, so don't run it on a machine where the real stack runs. `scripts/smoke-test.sh <kind> <image>` starts
 one image on its own and checks it (CI runs it on every image).
 
-The fake router is an Alpine container with dropbear and stubbed `nvram` and `wl` commands. Its traceroute shows only one hop, and it has no `br0`, so "Devices online" stays empty there.
+The fake router is an Alpine container with dropbear and stubbed `nvram` and `wl` commands. Its traceroute shows only one hop, and it has no `br0`, so "Devices online" stays empty there. All its addresses are in documentation ranges (192.0.2.0/24 LAN, 198.51.100.0/24 guest, 203.0.113.0/24 WAN). With `FAKE_NETWORK=1` (previews) its `ping` and `traceroute` print made-up results instead of sending packets.
+
+### Preview copies
+
+Each pull request can run as a throwaway preview on the owner's server ([claude-queue](https://github.com/AndyG-0/claude-queue)'s
+preview contract, `demo` profile). The contract is `.preview/preview.toml` (what's exposed, health checks, seed, demo
+login) and `.preview/compose.yaml` (the stack). A preview has no router, no LAN access and no `NET_RAW`, and must not
+probe anything real, so:
+
+- the PR's own collector, Prometheus and Grafana are built from the branch and read a fake router (`dev/fake-router`,
+  `FAKE_NETWORK=1`) over SSH with a throwaway key;
+- `smokeping`, `blackbox` and `speedtest-tracker` are stand-ins (`collector/netmon_collector/preview/fakes.py`) that
+  answer with made-up measurements and send nothing;
+- the seed (`python -m netmon_collector.preview.seed`) backfills a week of history (evening peaks, congested evenings,
+  a short WAN outage every few days, speed tests every 2 hours) for every series the stack exports, once per fresh volume.
+
+Dashboards open without a login; to edit, log in as `admin` / `netmonx-demo`. The made-up curves are in
+`collector/netmon_collector/preview/model.py` (tests: `collector/tests/test_preview.py`). Everything there refuses to
+run unless `PREVIEW_PROFILE=demo`; there is no `live` profile. When you change services, env vars or health checks in
+`docker-compose.yml`, change `.preview/compose.yaml` to match, and check it with claude-queue's
+`scripts/preview-lint.py <this repo>`.
 
 ## CI and releases
 
@@ -397,6 +417,7 @@ scripts/              release.sh, changelog.sh, router-recon.sh, build_dashboard
 .github/              CI, publish, Dependabot auto-merge and stable-scan workflows, Dependabot
 dev.sh                local dev runner (collector on host, rest in containers)
 dev/                  fake router + dev overrides
+.preview/             per-PR preview contract (see Preview copies)
 docker-compose.podman.yml  rootless podman 4.x override (Speedtest Tracker, iperf3 on pasta)
 secrets/              router_key (git-ignored)
 ```

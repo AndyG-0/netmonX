@@ -180,7 +180,8 @@ check() {
   rm -rf "$tmp"
   info "shellcheck"
   if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck dev.sh scripts/*.sh images/grafana/netmonx-entrypoint.sh dev/fake-router/wl dev/fake-router/nvram dev/fake-router/entrypoint.sh
+    shellcheck dev.sh scripts/*.sh images/grafana/netmonx-entrypoint.sh dev/fake-router/wl dev/fake-router/nvram dev/fake-router/entrypoint.sh \
+      dev/fake-router/ping dev/fake-router/traceroute
   else echo "  (shellcheck not installed; skipped)"; fi
   info "promtool"
   if command -v promtool >/dev/null 2>&1; then promtool test rules config/prometheus/tests/*.yml >/dev/null

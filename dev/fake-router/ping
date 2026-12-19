@@ -1,0 +1,35 @@
+#!/bin/sh
+# Fake BusyBox `ping -c N -w W HOST`, used when FAKE_NETWORK=1 (previews, which may not send real pings).
+# Prints made-up replies in BusyBox's format: a steady base latency per host, a little jitter and the odd
+# lost packet, so the collector's ping and loss graphs move like real ones.
+count=4 host=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -c) count=$2; shift 2 ;;
+    -w|-W|-s|-i) shift 2 ;;
+    -*) shift ;;
+    *) host=$1; shift ;;
+  esac
+done
+[ -n "$host" ] || { echo "ping: usage: ping -c N HOST" >&2; exit 1; }
+case "$host" in
+  203.0.113.1) base=7 ;;  # the fake ISP gateway (see entrypoint.sh)
+  1.1.1.1) base=11 ;;
+  8.8.8.8) base=14 ;;
+  *) base=18 ;;
+esac
+seed="$$$(date +%s)"
+awk -v host="$host" -v count="$count" -v base="$base" -v seed="$seed" 'BEGIN {
+  srand(seed); recv = 0; min = 1e9; max = 0; sum = 0
+  printf "PING %s (%s): 56 data bytes\n", host, host
+  for (i = 0; i < count; i++) {
+    if (rand() < 0.01) continue
+    t = base + rand() * 3 + (rand() < 0.05 ? rand() * 25 : 0)
+    printf "64 bytes from %s: seq=%d ttl=57 time=%.3f ms\n", host, i, t
+    recv++; sum += t; if (t < min) min = t; if (t > max) max = t
+  }
+  printf "\n--- %s ping statistics ---\n", host
+  printf "%d packets transmitted, %d packets received, %d%% packet loss\n", count, recv, (count - recv) * 100 / count
+  if (recv) printf "round-trip min/avg/max = %.3f/%.3f/%.3f ms\n", min, sum / recv, max
+  exit (recv ? 0 : 1)
+}'
