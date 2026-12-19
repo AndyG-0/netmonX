@@ -7,14 +7,18 @@ fi
 [ "$1" = "get" ] || { echo "fake nvram: only 'get' and 'show' are supported" >&2; exit 1; }
 gw=$(ip route | awk '/default/ {print $3; exit}')
 ifc=$(ip route | awk '/default/ {print $5; exit}')
+wan_ip=$(ip -4 -o addr show "$ifc" | awk '{print $4}' | cut -d/ -f1)
+# FAKE_NETWORK=1 (see entrypoint.sh): a made-up public WAN address instead of the container's own.
+# shellcheck source=/dev/null
+[ -r /etc/fake-router/wan ] && . /etc/fake-router/wan
 case "$2" in
   productid) echo XT8-FAKE ;;
   firmver) echo 3.0.0.4 ;;
   buildno) echo 388 ;;
   extendno) echo 99999-fake ;;
-  lan_ipaddr) echo 192.168.50.1 ;;
-  dhcp_start) echo 192.168.50.2 ;;
-  dhcp_end) echo 192.168.50.254 ;;
+  lan_ipaddr) echo 192.0.2.1 ;;
+  dhcp_start) echo 192.0.2.2 ;;
+  dhcp_end) echo 192.0.2.254 ;;
   webs_state_update) echo 1 ;;
   webs_state_info) echo 3004_388_99999-fake ;;
   webs_state_flag) echo 0 ;;
@@ -27,7 +31,7 @@ case "$2" in
   wan0_ifname) echo "$ifc" ;;
   wan0_proto) echo dhcp ;;
   wan0_state_t) echo 2 ;;
-  wan0_ipaddr) ip -4 -o addr show "$ifc" | awk '{print $4}' | cut -d/ -f1 ;;
+  wan0_ipaddr) echo "$wan_ip" ;;
   wan0_gateway) echo "$gw" ;;
   wan0_dns) echo "1.1.1.1 8.8.8.8" ;;
   link_wan) echo 1 ;;
@@ -38,7 +42,7 @@ case "$2" in
   wl0_ssid|wl1_ssid) echo HomeNet ;;
   wl0.1_ssid) echo HomeNet_Guest ;;
   # A second (fake) mesh node; with MESH_NODES=none it isn't polled, but it shows up in the client list.
-  cfg_device_list) echo "<XT8>192.168.50.1>02:00:00:AA:BB:01>1<XT8>192.168.50.2>02:00:00:AA:BB:02>1" ;;
+  cfg_device_list) echo "<XT8>192.0.2.1>02:00:00:AA:BB:01>1<XT8>192.0.2.2>02:00:00:AA:BB:02>1" ;;
   custom_clientlist) echo "<Living room TV>3C:22:FB:00:11:22>0>0>>>><Office node>02:00:00:AA:BB:02>0>0>>>>" ;;
   *) echo "" ;;
 esac

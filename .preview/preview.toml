@@ -1,0 +1,21 @@
+# Preview contract for claude-queue: how this branch is started for review on the homelab server.
+# The runner builds and starts .preview/compose.yaml, publishes each [expose.*] port on the server's LAN IP,
+# waits for every health_path to answer 2xx, runs the seed, and links the `entry` service from the PR.
+# Check it with claude-queue's scripts/preview-lint.py. See "Preview copies" in README.md.
+#
+# Demo profile only: a fake router and stand-ins, no secrets, nothing on the LAN or the internet is probed.
+# There is no live profile (the seed and stand-ins refuse to run without PREVIEW_PROFILE=demo).
+
+entry = "grafana"
+startup_timeout_s = 600        # first build on an N100: the collector and stand-in images, Grafana's dashboards
+# A week of made-up history for every series the running stack exports (written once per fresh volume).
+seed = "history: python -m netmon_collector.preview.seed"
+login = "Dashboards open without a login; to edit, log in as admin / netmonx-demo (fake data only)"
+
+[expose.grafana]
+port = 3000
+health_path = "/api/health"
+
+[expose.prometheus]            # Status > Targets shows every scrape job up (all answered by the fakes)
+port = 9090
+health_path = "/-/healthy"

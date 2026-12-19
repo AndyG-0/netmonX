@@ -1,0 +1,144 @@
+# Preview stack for claude-queue (demo profile): the PR's own collector, Prometheus and Grafana, built from this
+# checkout, fed by a fake router and stand-ins instead of the real network. Mirrors docker-compose.yml minus what
+# a throwaway copy on a shared server must not have: no published ports (the runner publishes [expose.*] from
+# preview.toml), no host paths (named volumes only, deleted on teardown), no NET_RAW or host networking, no .env.
+#
+# A preview can't reach the LAN and must not probe anything real, so:
+# - `router` is dev/fake-router with FAKE_NETWORK=1: SSH, nvram, wl, ping and traceroute all answer with made-up
+#   data (documentation-range addresses). It makes a throwaway SSH key in the router_keys volume for the collector.
+# - `smokeping`, `blackbox` and `speedtest-tracker` are stand-ins (collector/netmon_collector/preview/fakes.py) on
+#   the host names and ports prometheus.yml scrapes. They send nothing anywhere.
+# - The seed (`history` service, see preview.toml) backfills a week of history for every series.
+# NetAlertX, iperf3, pushgateway and the digest are left out (host networking, or nothing to show).
+#
+# The runner sets PREVIEW_ID, PREVIEW_PROFILE and PREVIEW_URL_<SERVICE>; no other variables are allowed.
+# Keep it in step with docker-compose.yml when services, their env vars or their health checks change.
+
+x-demo: &demo
+  build:
+    context: ../collector
+    dockerfile: ../.preview/demo.Dockerfile
+  restart: unless-stopped
+  environment:
+    PREVIEW_PROFILE: ${PREVIEW_PROFILE}
+
+x-podman:
+  in_pod: false
+
+services:
+  router:
+    build:
+      context: ../dev/fake-router
+    restart: unless-stopped
+    environment:
+      FAKE_NETWORK: "1"
+      KEY_OWNER: "10001"  # the collector image's user
+    volumes:
+      - router_keys:/keys
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /root/.ssh/authorized_keys && pidof dropbear"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  asus-collector:
+    build:
+      context: ../collector
+    restart: unless-stopped
+    depends_on:
+      router:
+        condition: service_healthy
+    environment:
+      ROUTER_HOST: router
+      ROUTER_PORT: "22"
+      ROUTER_USER: root
+      ROUTER_KEY_PATH: /keys/router_key
+      # Answered by the fake router's fake ping; nothing is sent.
+      ROUTER_PING_TARGETS: 1.1.1.1,8.8.8.8
+      PING_COUNT: "5"
+      # Fixed: with every address in documentation ranges, "auto" would pick the first public traceroute hop.
+      ISP_HOP: 203.0.113.1
+      MESH_NODES: none
+      FAST_INTERVAL: "15"
+      SLOW_INTERVAL: "60"
+      LOG_LEVEL: INFO
+      STATE_DIR: /var/lib/netmonx
+      CLIENT_RETENTION_DAYS: "30"
+      LAN_CLIENT_PING: "false"
+      # A made-up plan, so the ISP report card compares speed tests against something.
+      ISP_PLAN_DOWN: "1000"
+      ISP_PLAN_UP: "50"
+      MQTT_URL: ""
+      WATCHDOG: "true"
+    volumes:
+      - router_keys:/keys:ro
+      - collector_state:/var/lib/netmonx
+
+  smokeping:
+    <<: *demo
+    user: "65534:65534"
+    command: ["python", "-m", "netmon_collector.preview.fakes", "smokeping"]
+
+  blackbox:
+    <<: *demo
+    user: "65534:65534"
+    command: ["python", "-m", "netmon_collector.preview.fakes", "blackbox"]
+
+  speedtest-tracker:
+    <<: *demo
+    # No `user`: starts as the image's root only to listen on port 80, where prometheus.yml scrapes Speedtest
+    # Tracker, then drops to 65534 before serving anything (fakes.drop_root).
+    command: ["python", "-m", "netmon_collector.preview.fakes", "speedtest"]
+
+  # Idle; the seed runs in it (preview.toml). Shares Prometheus's data volume to add the history blocks.
+  history:
+    <<: *demo
+    user: "65534:65534"  # Prometheus's user: its blocks stay Prometheus's to compact and delete
+    environment:
+      PREVIEW_PROFILE: ${PREVIEW_PROFILE}
+      PROMETHEUS_URL: http://prometheus:9090
+      PROMETHEUS_DATA_DIR: /prometheus
+    volumes:
+      - prometheus_data:/prometheus
+
+  prometheus:
+    build:
+      context: ..
+      dockerfile: images/prometheus/Dockerfile
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - prometheus_data:/prometheus
+
+  grafana:
+    build:
+      context: ..
+      dockerfile: images/grafana/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      # Fixed demo account (shown on the PR). Anyone can also look around without logging in.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: netmonx-demo
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Previews share the server's address with each other and the real netmonX, and browsers keep cookies per
+      # host, not per port: a per-preview cookie name keeps logging in to one from logging you out of the others.
+      GF_AUTH_LOGIN_COOKIE_NAME: grafana_session_${PREVIEW_ID}
+      GF_SERVER_ROOT_URL: ${PREVIEW_URL_GRAFANA}
+      NETALERTX_URL: ""
+      # There's no Speedtest Tracker UI in a preview; the dashboards' link to it goes nowhere.
+      SPEEDTEST_APP_URL: http://speedtest-tracker.invalid
+      ALERT_NTFY_URL: ""
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+volumes:
+  router_keys:
+  collector_state:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Fake BusyBox `traceroute -n -m HOPS -w 1 -q PROBES HOST`, used when FAKE_NETWORK=1 (previews).
+# A made-up path from documentation ranges: the fake ISP gateway, an ISP router that drops a probe now and
+# then, one that never answers, then the target.
+hops=5 probes=3 host=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -m) hops=$2; shift 2 ;;
+    -q) probes=$2; shift 2 ;;
+    -w) shift 2 ;;
+    -*) shift ;;
+    *) host=$1; shift ;;
+  esac
+done
+[ -n "$host" ] || { echo "traceroute: usage: traceroute HOST" >&2; exit 1; }
+seed="$$$(date +%s)"
+awk -v host="$host" -v hops="$hops" -v probes="$probes" -v seed="$seed" 'BEGIN {
+  srand(seed)
+  split("203.0.113.1 198.51.100.17 - " host, path, " ")
+  split("7 9 0 12", base, " ")
+  printf "traceroute to %s (%s), %d hops max, 38 byte packets\n", host, host, hops
+  for (h = 1; h <= 4 && h <= hops; h++) {
+    line = sprintf("%2d ", h)
+    if (path[h] == "-") { for (p = 0; p < probes; p++) line = line " *"; print line; continue }
+    line = line " " path[h]
+    for (p = 0; p < probes; p++)
+      line = line ((h == 2 && rand() < 0.1) ? "  *" : sprintf("  %.3f ms", base[h] + rand() * 2))
+    print line
+  }
+}'
