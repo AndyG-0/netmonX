@@ -377,9 +377,30 @@ probe anything real, so:
 - the seed (`python -m netmon_collector.preview.seed`) backfills a week of history (evening peaks, congested evenings,
   a short WAN outage every few days, speed tests every 2 hours) for every series the stack exports, once per fresh volume.
 
+- after the seed, the runner's e2e gate runs `.preview/e2e/smoke.py` (`e2e` in `preview.toml`, a `profiles: ["e2e"]`
+  service that `up` never starts). It reaches Grafana and Prometheus at their published addresses and only reads:
+  every target up, the fake router read, the week of history there, every panel query on every dashboard runs without
+  an error (and most return data), and the demo login sets this preview's own session cookie. It takes seconds and
+  is safe to repeat on a preview that has been running a while.
+
 Dashboards open without a login; to edit, log in as `admin` / `netmonx-demo`. The made-up curves are in
 `collector/netmon_collector/preview/model.py` (tests: `collector/tests/test_preview.py`). Everything there refuses to
-run unless `PREVIEW_PROFILE=demo`; there is no `live` profile. When you change services, env vars or health checks in
+run unless `PREVIEW_PROFILE=demo`; there is no `live` profile. To run a preview copy and its smoke tests locally (Docker; podman-compose works the same):
+
+```sh
+export PREVIEW_ID=local PREVIEW_PROFILE=demo \
+  PREVIEW_URL_GRAFANA=http://localhost:13000 PREVIEW_URL_PROMETHEUS=http://localhost:19090
+# The preview publishes no ports itself (the runner does), so add them for this copy:
+printf 'services:\n  grafana: {ports: ["127.0.0.1:13000:3000"]}\n  prometheus: {ports: ["127.0.0.1:19090:9090"]}\n' \
+  > /tmp/preview-ports.yml
+pv() { docker compose -p netmonx-preview -f .preview/compose.yaml -f /tmp/preview-ports.yml "$@"; }
+pv up -d --build                                             # wait until http://localhost:13000 answers
+pv exec -T history python -m netmon_collector.preview.seed   # about 2 minutes
+GRAFANA_URL=$PREVIEW_URL_GRAFANA PROMETHEUS_URL=$PREVIEW_URL_PROMETHEUS python3 .preview/e2e/smoke.py
+pv down -v
+```
+
+When you change services, env vars or health checks in
 `docker-compose.yml`, change `.preview/compose.yaml` to match, and check it with claude-queue's
 `scripts/preview-lint.py <this repo>`.
 
