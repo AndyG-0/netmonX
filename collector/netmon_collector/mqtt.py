@@ -178,6 +178,7 @@ class MqttClient:
         self._last_write = time.monotonic()
 
     async def _flush(self) -> None:
+        assert self._writer is not None  # always right after _write(), with no await in between
         await asyncio.wait_for(self._writer.drain(), WRITE_TIMEOUT)
 
     async def publish(self, messages: list[tuple[str, str]]) -> bool:
@@ -219,7 +220,9 @@ class MqttClient:
                 await self._flush()
             except (OSError, TimeoutError):
                 pass
-            self._writer.close()
+            # The reader task may have dropped the connection while we flushed (broker hung up).
+            if self._writer is not None:
+                self._writer.close()
         self._writer = None
         if self._reader_task:
             self._reader_task.cancel()

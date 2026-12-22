@@ -255,7 +255,7 @@ class SmokepingHistory:
                 i = min(range(len(SMOKEPING_BUCKETS)), key=lambda j: abs(SMOKEPING_BUCKETS[j] - float(le)))
             except ValueError:
                 return None
-            return lambda t: None if get(t) is None else get(t)[3][i]
+            return lambda t: None if (row := get(t)) is None else row[3][i]
         return None
 
 

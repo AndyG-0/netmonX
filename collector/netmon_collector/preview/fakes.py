@@ -141,7 +141,7 @@ def make_handler(mode: str, smokeping: Smokeping | None):
             now = time.time()
             if url.path in ("/healthz", "/-/healthy", "/api/healthcheck"):
                 body = "ok\n"
-            elif mode == "smokeping" and url.path == "/metrics":
+            elif mode == "smokeping" and smokeping is not None and url.path == "/metrics":
                 body = smokeping.render(now)
             elif mode == "blackbox" and url.path == "/probe":
                 q = parse_qs(url.query)
