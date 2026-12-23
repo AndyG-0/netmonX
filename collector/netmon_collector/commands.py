@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 _MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
@@ -136,7 +137,7 @@ def slow_snapshot() -> Command:
     )
 
 
-def wifi_snapshot(radios: list[str], vifs: list[str] = ()) -> Command:
+def wifi_snapshot(radios: Sequence[str], vifs: Sequence[str] = ()) -> Command:
     """Per interface: SSID and associated clients with signal and rates.
 
     Radios also report temperature, channel, noise floor and airtime (chanim_stats).

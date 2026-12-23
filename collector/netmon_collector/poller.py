@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from . import commands, parsers, presence
@@ -578,7 +579,7 @@ class NodePoller:
         isp_hop_setting: str,
         fast_interval: float,
         slow_interval: float,
-        ping6_targets: list[str] = (),
+        ping6_targets: Sequence[str] = (),
         heartbeats: Heartbeats | None = None,
     ) -> None:
         self.node = node
@@ -917,8 +918,17 @@ class NodePoller:
         self.shared.mesh_nodes = [
             n for n in parsers.parse_cfg_device_list(nv.get("cfg_device_list", "")) if n.ip != nv.get("lan_ipaddr")
         ]
-        for n in self.shared.mesh_nodes:
-            out.append(sample("asus_mesh_node_info", 1, node=self.node, ip=n.ip, mac=n.mac, model=n.model))
+        for mesh_node in self.shared.mesh_nodes:
+            out.append(
+                sample(
+                    "asus_mesh_node_info",
+                    1,
+                    node=self.node,
+                    ip=mesh_node.ip,
+                    mac=mesh_node.mac,
+                    model=mesh_node.model,
+                )
+            )
 
         # Traceroute to the first ping target shows the path and finds the ISP hop.
         hops: list[parsers.Hop] = []

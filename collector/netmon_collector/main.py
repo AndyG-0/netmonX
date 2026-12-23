@@ -110,7 +110,7 @@ def _log_thread_exception(args: threading.ExceptHookArgs) -> None:
     log.critical(
         "thread %s crashed",
         args.thread.name if args.thread else "?",
-        exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+        exc_info=args.exc_value,  # logging takes the type and traceback from the exception
     )
 
 
@@ -172,6 +172,7 @@ async def run() -> None:
         log.info("MQTT bridge to %s:%s, topic %s/", settings.host, settings.port, settings.prefix)
     # Stop promptly on Ctrl-C, `docker stop` or a dev reload.
     main_task = asyncio.current_task()
+    assert main_task is not None  # run() is a coroutine, so there's always a current task
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, main_task.cancel)
     # `podman kill -s USR2 <container>`: log every asyncio task's stack (SIGUSR1 dumps thread stacks).
