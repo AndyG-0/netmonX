@@ -75,7 +75,7 @@ class ClientTracker:
 
     def save(self) -> None:
         path = self._path()
-        if not path:
+        if not path or not self.state_dir:
             return
         try:
             os.makedirs(self.state_dir, exist_ok=True)

@@ -7,7 +7,7 @@
 #   ./dev.sh fake            same, against a fake router container (no hardware needed)
 #   ./dev.sh collector       run only the collector (real router); add "fake" for the fake one
 #   ./dev.sh containers      (re)start only the containers, e.g. after changing .env or dashboards
-#   ./dev.sh check           lint, format check, tests, dashboard and compose checks (same as CI)
+#   ./dev.sh check           lint, format check, types, tests, dashboard and compose checks (same as CI)
 #   ./dev.sh recon           capture read-only router output into recon/
 #   ./dev.sh release patch   cut a release (see scripts/release.sh --help)
 #   ./dev.sh ps | logs [svc] | stop | down
@@ -172,6 +172,7 @@ check() {
                             && .venv/bin/ruff check --config pyproject.toml ../.preview \
                             && .venv/bin/ruff format --check --config pyproject.toml ../.preview \
                             && .venv/bin/ruff check --config pyproject.toml ../scripts)
+  info "mypy";            (cd collector && .venv/bin/mypy)
   info "pytest";          (cd collector && .venv/bin/pytest -q)
   info "dashboards";      for f in dashboards/*.json; do $py/python -m json.tool "$f" >/dev/null || die "bad JSON: $f"; done
   # dashboards/ must match the generator: templates with @@...@@ placeholders for the links, no site URLs.

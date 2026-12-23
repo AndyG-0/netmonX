@@ -158,6 +158,24 @@ def test_stuck_broker_is_dropped_not_waited_on(monkeypatch):
     assert writer.closed and not client.connected
 
 
+class HangupWriter(StuckWriter):
+    """The broker hangs up while close() flushes: the reader task drops the connection during drain()."""
+
+    def __init__(self, client):
+        super().__init__()
+        self.client = client
+
+    async def drain(self):
+        self.client._drop()
+
+
+def test_close_when_broker_hangs_up_during_flush():
+    client = mqtt.MqttClient(mqtt.MqttSettings("127.0.0.1", 1))
+    writer = client._writer = HangupWriter(client)
+    asyncio.run(client.close())
+    assert writer.closed and not client.connected
+
+
 def test_silent_broker_is_dropped_on_ping():
     client = mqtt.MqttClient(mqtt.MqttSettings("127.0.0.1", 1), keepalive=60)
     writer = client._writer = StuckWriter()
