@@ -307,7 +307,9 @@ def recommendations(title="Recommendations", sel=""):
 
 
 def relabel(expr, **labels):
-    """Copy labels in PromQL: relabel(x, id="mac") sets id from mac. A tuple tries sources in order (last non-empty wins)."""
+    """Copy labels in PromQL: relabel(x, id="mac") sets id from mac.
+
+    A tuple tries sources in order (last non-empty wins)."""
     for new, src in labels.items():
         for i, one in enumerate(src if isinstance(src, tuple) else (src,)):
             expr = f'label_replace({expr}, "{new}", "$1", "{one}", "{"(.*)" if i == 0 else "(.+)"}")'
@@ -319,7 +321,8 @@ def topology():
     infra = "max by (node, node_name, role) (asus_router_info)"
     infra = relabel(infra, id="node", title=("node", "node_name"), subtitle="role")
     devices = 'label_replace(max by (mac, hostname, band) (asus_client_info), "subtitle", "wired", "band", "")'
-    devices = relabel(f'label_replace({devices}, "subtitle", "$1", "band", "(.+)")', id="mac", title=("mac", "hostname"))
+    devices = relabel(f'label_replace({devices}, "subtitle", "$1", "band", "(.+)")',
+                      id="mac", title=("mac", "hostname"))
     nodes = f"topk by (id) (1, max by (id, title, subtitle) ({infra} or {devices}))"  # one row per id
     links = relabel("max by (mac, node) (asus_client_info)", id="mac", source="node", target="mac")
     mesh = relabel("max by (ip, node) (asus_mesh_node_info)", id="ip", source="node", target="ip")
@@ -378,20 +381,21 @@ def overview(links) -> dict:
     L.add(stat("Last upload", f"max(last_over_time({SPEED('upload_bits')}[1d]))", "bps", decimals=0), 4, 4)
 
     L.add(stat("Devices online", "sum(asus_clients)",
-               description="Every device on the mesh, wired or Wi-Fi, from the main router's AiMesh client list."), 4, 4)
+               description="Every device on the mesh, wired or Wi-Fi, "
+                           "from the main router's AiMesh client list."), 4, 4)
     L.add(stat("Wi-Fi devices", 'sum(asus_clients{connection="wifi"}) or vector(0)',
                description="Devices on Wi-Fi, on any node and any SSID (main, guest, IoT)."), 4, 4)
     L.add(stat("Wi-Fi experience", "avg(asus_wifi_client_score)", decimals=0, steps=SCORE_STEPS,
                graph=True, description=SCORE_HELP + " Per node: Clients & Wi-Fi dashboard."), 4, 4)
     L.add(stat("Mesh nodes up", "sum(asus_up)", description="Nodes the collector can reach over SSH.",
                legend="", steps=thresholds((None, "orange"))), 3, 4)
-    L.add(stat("Router uptime", 'max(asus_router_uptime_seconds * on(node) group_left group by (node) (asus_router_info{role="primary"}))',
-               "s", decimals=0), 3, 4)
+    L.add(stat("Router uptime", "max(asus_router_uptime_seconds * on(node) group_left group by (node) "
+               '(asus_router_info{role="primary"}))', "s", decimals=0), 3, 4)
     L.add(stat("WAN IP", "asus_wan_info", legend="{{ip}}", text_mode="name", steps=thresholds((None, "blue")),
                color_mode="none"), 3, 4)
     L.add(stat("Router CPU", "(" + CPU_BUSY.format(sel="", sel0="")
-               + ') * on(node) group_left group by (node) (asus_router_info{role="primary"})', "percentunit", decimals=0,
-               steps=thresholds((None, "green"), (0.7, "yellow"), (0.9, "red"))), 3, 4)
+               + ') * on(node) group_left group by (node) (asus_router_info{role="primary"})', "percentunit",
+               decimals=0, steps=thresholds((None, "green"), (0.7, "yellow"), (0.9, "red"))), 3, 4)
     L.add(recommendations(), 24, 10)
 
     L.add(timeseries(
@@ -540,7 +544,8 @@ def isp_report(links) -> dict:
                description="New Speedtest Tracker results in the time range."), 4, 5)
     vs = thresholds((None, "red"), (0.6, "orange"), (0.8, "green"))
     L.add(tile("Median download", f"quantile_over_time(0.5, (max({down}))[$__range:5m])", "bps", decimals=0), 5, 5)
-    L.add(tile("Download vs. plan", f"quantile_over_time(0.5, (max({down}))[$__range:5m]) / on() {plan.format('download')}",
+    L.add(tile("Download vs. plan",
+               f"quantile_over_time(0.5, (max({down}))[$__range:5m]) / on() {plan.format('download')}",
                "percentunit", decimals=0, steps=vs,
                description="Median download over the plan speed (ISP_PLAN_DOWN in .env). Empty until it is set."), 5, 5)
     L.add(tile("Median upload", f"quantile_over_time(0.5, (max({upl}))[$__range:5m])", "bps", decimals=0), 5, 5)
@@ -602,7 +607,8 @@ def router(links) -> dict:
     L.add(timeseries("CPU busy", [target(CPU_BUSY.format(sel=", " + sel, sel0=sel), "{{node_name}}")],
                      "percentunit", min_=0, fill=0), 8, 8)
     L.add(timeseries("Memory used",
-                     [target(f"1 - asus_router_memory_available_bytes{{{sel}}} / asus_router_memory_total_bytes{{{sel}}}",
+                     [target(f"1 - asus_router_memory_available_bytes{{{sel}}}"
+                             f" / asus_router_memory_total_bytes{{{sel}}}",
                              "{{node_name}}")], "percentunit", min_=0, fill=0), 8, 8)
     L.add(timeseries("Temperature", [target(f"asus_router_temperature_celsius{{{sel}}}", "{{node_name}} {{sensor}}")],
                      "celsius", fill=0,
@@ -612,8 +618,8 @@ def router(links) -> dict:
                      min_=0, fill=0), 8, 8)
     L.add(timeseries("Tracked connections",
                      [target(f"asus_router_conntrack_entries{{{sel}}}", "{{node_name}}"),
-                      target(f"asus_router_conntrack_max{{{sel}}}", "{{node_name}} limit", "B")], "none", min_=0, fill=0),
-          8, 8)
+                      target(f"asus_router_conntrack_max{{{sel}}}", "{{node_name}} limit", "B")],
+                     "none", min_=0, fill=0), 8, 8)
     L.add(timeseries("Mesh node ping from LAN",
                      [target(LAN_RTT.format(sel=PRIVATE_HOSTS), "{{host}}")], "ms", min_=0, fill=0,
                      description="Smokeping pings to router and mesh node IPs."), 8, 8)
@@ -627,7 +633,8 @@ def router(links) -> dict:
     L.add(timeseries(
         "Errors & drops",
         [target(f"sum by (node, node_name, iface) (rate(asus_net_receive_errors_total{{{sel}}}[$__rate_interval]) + "
-                f"rate(asus_net_transmit_errors_total{{{sel}}}[$__rate_interval])) > 0", "{{node_name}} {{iface}} errors"),
+                f"rate(asus_net_transmit_errors_total{{{sel}}}[$__rate_interval])) > 0",
+                "{{node_name}} {{iface}} errors"),
          target(f"sum by (node, node_name, iface) (rate(asus_net_receive_drops_total{{{sel}}}[$__rate_interval]) + "
                 f"rate(asus_net_transmit_drops_total{{{sel}}}[$__rate_interval])) > 0", "{{node_name}} {{iface}} drops",
                 "B")],
@@ -753,8 +760,8 @@ def router(links) -> dict:
     L.add(table(
         "Open ports",
         [rinst("asus_port_forward_info", "A"), rinst("asus_upnp_mapping_info", "B")],
-        organize={"excludeByName": {"Time": True, "__name__": True, "job": True, "instance": True, "node": True, "node_name": True,
-                                    "Value #A": True, "Value #B": True},
+        organize={"excludeByName": {"Time": True, "__name__": True, "job": True, "instance": True, "node": True,
+                                    "node_name": True, "Value #A": True, "Value #B": True},
                   "renameByName": {"rule": "Port forward", "desc": "UPnP (device says)", "ext_port": "WAN port",
                                    "ip": "LAN device", "int_port": "LAN port", "proto": "Protocol"}},
         description="Port forwarding rules (set by you in the web UI) and UPnP mappings (opened by devices on "
@@ -764,7 +771,8 @@ def router(links) -> dict:
         "VPN clients",
         [rinst("time() - asus_vpn_client_connected_since_timestamp_seconds", "A"),
          rinst("asus_vpn_client_receive_bytes_total", "B"), rinst("asus_vpn_client_transmit_bytes_total", "C")],
-        organize={"excludeByName": {"Time": True, "__name__": True, "job": True, "instance": True, "node": True, "node_name": True},
+        organize={"excludeByName": {"Time": True, "__name__": True, "job": True, "instance": True, "node": True,
+                                    "node_name": True},
                   "renameByName": {"server": "Server", "client": "Client", "real_address": "From",
                                    "virtual_address": "VPN address", "Value #A": "Connected for",
                                    "Value #B": "Received", "Value #C": "Sent"}},
@@ -816,7 +824,8 @@ def router(links) -> dict:
         15, 10)
     L.add(timeseries(
         "Link speed over time",
-        [target('max by (node, node_name, port) (asus_port_link_speed_mbps{node=~"$node"}) > 0', "{{node_name}} {{port}}")],
+        [target('max by (node, node_name, port) (asus_port_link_speed_mbps{node=~"$node"}) > 0',
+                "{{node_name}} {{port}}")],
         "Mbits", min_=0, fill=0,
         description="Ports with a link. A step down is a link that renegotiated slower (see the alert "
                     "\"Ethernet port linked slower than before\")."),
@@ -896,7 +905,8 @@ def clients(links, netalertx_url) -> dict:
         return relabel(searched(expr), name=("mac", "hostname"))
     no_wired = ("Wi-Fi devices only: the router doesn't count traffic per wired device. Pick the window with "
                 "Period at the top; the Search box narrows it too. Click a bar for the device's page.")
-    bar_link = [{"title": "Device details", "url": "/d/netmonx-device?var-mac=${__field.labels.mac}&${__url_time_range}"}]
+    bar_link = [{"title": "Device details",
+                 "url": "/d/netmonx-device?var-mac=${__field.labels.mac}&${__url_time_range}"}]
     L.add(bargauge("Top 10 download (to the device)", f"topk(10, {used('transmit')})", "{{name}}",
                    description=no_wired, unit="bytes", decimals=1, links=bar_link), 7, 10)
     L.add(bargauge("Top 10 upload (from the device)", f"topk(10, {used('receive')})", "{{name}}",
@@ -1011,7 +1021,8 @@ def clients(links, netalertx_url) -> dict:
                    override("Retries", unit="percent", decimals=1),
                    signal, override("SNR", unit="dB", custom_cellOptions={"type": "color-text"},
                                     thresholds=thresholds((None, "red"), (15, "orange"), (25, "yellow"), (40, "green")),
-                                    color={"mode": "thresholds"}), override("Tx rate", unit="Mbits"), override("Rx rate", unit="Mbits"),
+                                    color={"mode": "thresholds"}),
+                   override("Tx rate", unit="Mbits"), override("Rx rate", unit="Mbits"),
                    override("Connected", unit="s"), override("Download (10m avg)", unit="bps")],
         sort=("Signal", False),
         description="Link rate and traffic per Wi-Fi device, read with `wl` on each node that accepts SSH."),
@@ -1098,7 +1109,8 @@ def clients(links, netalertx_url) -> dict:
     period = custom_var("period", "Period", ["1h", "6h", "24h", "7d", "30d"], "24h")
     return dashboard("netmonx-clients", "Clients & Wi-Fi", L, links, [search, period])
 
-LAN_SPEED_HINT = "No tests yet. Run scripts/lan-speed.sh <this server> on a laptop or desktop (needs iperf3 in COMPOSE_PROFILES)"
+LAN_SPEED_HINT = ("No tests yet. Run scripts/lan-speed.sh <this server> on a laptop or desktop "
+                  "(needs iperf3 in COMPOSE_PROFILES)")
 DEVICE_LINK = [{"title": "Device details", "url": "/d/netmonx-device?var-mac=${__value.raw}&${__url_time_range}"}]
 
 
@@ -1174,7 +1186,8 @@ def device(links) -> dict:
         "none", min_=0, fill=0, legend_calcs=("mean", "min", "lastNotNull"), description=SCORE_HELP), 12, 9)
 
     L.row("Where and when")
-    L.add(state_timeline("Online", [target(f"max(asus_client_online{{{m}}})", "online")], words=("Offline", "Online")), 24, 4)
+    L.add(state_timeline("Online", [target(f"max(asus_client_online{{{m}}})", "online")],
+                         words=("Offline", "Online")), 24, 4)
     L.add(state_timeline(
         "Attached to", [target(f"max by (node_name, band) (asus_client_info{{{m}}})", "{{node_name}} {{band}}")],
         description="One row per mesh node and band the device used in the time range. Gaps are offline time, "
@@ -1192,7 +1205,8 @@ def device(links) -> dict:
         no_value="Off: set LAN_CLIENT_PING=true in .env",
         description="Empty unless `LAN_CLIENT_PING=true` in .env (main-LAN devices only)."), 12, 8)
     named = 'max by (hostname, mac) (asus_client_online{hostname!=""})'
-    unnamed = 'label_replace(max by (hostname, mac) (asus_client_online{hostname=""}), "hostname", "unnamed $1", "mac", "(.*)")'
+    unnamed = ('label_replace(max by (hostname, mac) (asus_client_online{hostname=""}), '
+               '"hostname", "unnamed $1", "mac", "(.*)")')
     # "name · IP" as the option text, so typing an IP in the dropdown finds the device. Offline devices
     # (not in the client list) keep just the name.
     base = f"({named} or {unnamed})"

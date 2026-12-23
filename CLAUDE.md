@@ -8,8 +8,9 @@ How to work in netmonX. The [README](README.md) covers what it does, setup for u
 Needs `uv` (Python 3.12) and, for the stack, Docker or podman.
 
 ```sh
-./dev.sh check     # what CI's "check" job runs: ruff (collector/ and .preview/), pytest, dashboards up to date,
-                   # shellcheck, promtool, actionlint (each skipped if not installed), compose config
+./dev.sh check     # what CI's "check" job runs: ruff (collector/ and .preview/; scripts/ lint only),
+                   # mypy, pytest, dashboards up to date, shellcheck, promtool,
+                   # actionlint (each skipped if not installed), compose config
 ./dev.sh fake      # containers + collector on this machine against the fake router (no hardware)
 ./dev.sh           # same, against the real router from .env (secrets/router_key)
 ```
