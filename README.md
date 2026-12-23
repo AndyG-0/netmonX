@@ -343,7 +343,7 @@ Useful metrics: `process_resident_memory_bytes`, `process_start_time_seconds`, `
 ./dev.sh collector   # only the collector (add "fake" for the fake router)
 ./dev.sh containers  # restart only the containers (after changing .env or dashboards)
 FAST=1 ./dev.sh      # poll every 5 s / 30 s and scrape every 5 s, for quick testing
-./dev.sh check       # ruff, tests, dashboards up to date, shellcheck, actionlint, compose config (CI runs this too)
+./dev.sh check       # ruff, mypy, tests, dashboards up to date, shellcheck, actionlint, compose config (CI runs this too)
 ./dev.sh recon       # read-only router capture into recon/
 ./dev.sh logs grafana | ps | stop | down
 ```
