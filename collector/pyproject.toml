@@ -33,7 +33,7 @@ target-version = "py312"
 
 [tool.mypy]
 python_version = "3.12"
-files = ["netmon_collector", "tests"]
+files = ["netmon_collector", "tests", "../.preview/e2e/smoke.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
