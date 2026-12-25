@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any
 
 GRAFANA = os.environ.get("GRAFANA_URL", "http://localhost:3000").rstrip("/")
 PROMETHEUS = os.environ.get("PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
@@ -69,7 +70,8 @@ def check(name: str):
 CHECKS: list = []
 
 
-def get_json(url: str, headers: dict | None = None, data: bytes | None = None, opener=None) -> dict | list:
+def get_json(url: str, headers: dict | None = None, data: bytes | None = None, opener=None) -> Any:
+    """The parsed JSON body. Typed Any: callers know whether the endpoint answers with an object or a list."""
     req = urllib.request.Request(url, data=data, headers={"Accept": "application/json", **(headers or {})})
     with (opener or urllib.request.build_opener()).open(req, timeout=30) as r:
         return json.load(r)
