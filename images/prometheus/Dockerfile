@@ -1,6 +1,7 @@
 # netmonx-prometheus: Prometheus with netmonX's scrape config and recording rules built in.
 # Build from the repository root: docker build -f images/prometheus/Dockerfile .
-FROM prom/prometheus:v3.17.0
+# Pinned by digest (Dependabot's docker ecosystem keeps it current); the tag is for readers.
+FROM prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 
 # Set by CI: the release version, or <version>+edge.<sha> for builds of main.
 ARG VERSION=

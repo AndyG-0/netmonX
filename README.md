@@ -89,7 +89,8 @@ mkdir -p secrets config/collector     # router key (step 1) and optional device 
 (`scripts/setup.sh` needs a clone of the repository; with only the two files, edit `.env` by hand.)
 
 Edit `.env`:
-- `NETMONX_VERSION`: the image version. `.env.example` pins the newest stable release; see [Release channels](#release-channels).
+- `NETMONX_VERSION`: the image version. `.env.example` pins a stable release; the newest is on the
+  [releases page](https://github.com/AndyG-0/netmonX/releases/latest). See [Release channels](#release-channels).
 - `HOST_UID` / `HOST_GID`: the output of `id -u` / `id -g`. The collector runs as this user so it can read the key.
 - `ROUTER_HOST`, `ROUTER_USER`, `ROUTER_PORT`
 - `GRAFANA_ADMIN_PASSWORD`
@@ -235,12 +236,13 @@ To roll back, set the previous version and run the same commands.
 `NETMONX_VERSION` picks the tag of all four netmonX images:
 
 - a version such as `0.4.0`: pinned (recommended). Upgrade by changing it.
-- `0.4`: the newest 0.4.x patch release. `latest` (or `stable`): the newest stable release.
-- a release candidate such as `0.5.0-rc.1`, to try a release before it becomes stable.
+- `stable` (or `latest`): the newest stable release.
+- `test`, or a release candidate such as `0.5.0-rc.1`: a release being tried before it becomes stable.
 - `edge`: the `main` branch, rebuilt every night with upstream updates (Grafana, Prometheus, OS packages). For a
   test machine: it gets fixes first, and breakage first.
 
-Stable images are never rebuilt in place. Upstream fixes are tested on `edge`, then shipped in a patch release.
+Releases are never rebuilt: a release candidate is the edge build of that commit, retagged, and the stable
+release is that same candidate. Upstream fixes are tested on `edge`, then promoted.
 See [RELEASING.md](RELEASING.md) for how updates flow.
 
 ### Backup and restore
@@ -411,16 +413,16 @@ GitHub Actions (`.github/workflows/`):
   (`scripts/smoke-test.sh`) and scanned with Trivy (fixable HIGH/CRITICAL fail the collector; the upstream-based
   images are reported), an end-to-end run against the fake router, and a gitleaks secret scan. **ci passed** sums
   them up; it's the check `main` requires.
-- **`publish.yml`** runs on pushes to `main`, nightly, and on version tags. It runs CI first, then builds the four
-  images natively for amd64 and arm64 and pushes them to ghcr.io:
-
-  | Trigger | Image tags | Also |
-  |---|---|---|
-  | push to `main`, nightly | `edge`, `edge-<date>`, `sha-<short>` | nightly: fresh base images, no cache |
-  | tag `v1.2.3` | `1.2.3`, `1.2`, `1` (from 1.0.0 on), `latest` and `stable` if it's the highest | GitHub Release with notes, `docker-compose.yml`, `env.example` |
-  | tag `v1.3.0-rc.1` | `1.3.0-rc.1` | GitHub prerelease |
+- **`publish.yml`** (the edge channel) runs on pushes to `main` and nightly. It runs CI first, then builds the
+  four images (plus the fake router and the preview's demo image, for the server's edge copy) natively for amd64
+  and arm64, pushes them to ghcr.io as `edge`, `edge-<date>` and `sha-<12 hex>`, and moves the git tag `edge` to
+  the commit. Nightly runs use fresh base images and no cache.
+- **`promote.yml`** (Actions → Promote → Run workflow, channel `test` or `stable`) runs `scripts/release.sh`: it
+  retags the `sha-` images of the commit tagged `edge` as `test` and `X.Y.Z-rc.N` (or those of `test` as `stable`,
+  `X.Y.Z` and `latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and
+  a bundle, and moves the channel's git tag. Nothing is rebuilt.
 - **`dependabot-automerge.yml`**: Dependabot patch and minor updates merge by themselves once **ci passed** is green.
-- **`stable-scan.yml`**: weekly Trivy scan of the stable images; opens an issue when a patch release is due.
+- **`stable-scan.yml`**: weekly Trivy scan of the stable images; opens an issue when a promotion is due.
 
 Dependabot checks image versions daily and Python and Actions weekly. Releases, channels and the update flow are
 in [RELEASING.md](RELEASING.md).
@@ -432,13 +434,15 @@ collector/            netmonx-collector image (Python 3.12, asyncssh, prometheus
 images/               netmonx-grafana, netmonx-prometheus, netmonx-blackbox Dockerfiles (built from the repo root)
 config/               prometheus, blackbox, grafana provisioning + alert rules (built into the images)
 dashboards/           generated Grafana JSON templates (from scripts/build_dashboards.py)
-scripts/              release.sh, changelog.sh, router-recon.sh, build_dashboards.py, dev-up.sh, smoke-test.sh,
+scripts/              release.sh, router-recon.sh, build_dashboards.py, dev-up.sh, smoke-test.sh,
                       backup.sh / restore.sh, setup.sh, digest.py, lan-speed.sh,
                       update-oui.sh, diagnose.sh
-.github/              CI, publish, Dependabot auto-merge and stable-scan workflows, Dependabot
+.github/              CI, publish (edge), promote, Dependabot auto-merge and stable-scan workflows, Dependabot
 dev.sh                local dev runner (collector on host, rest in containers)
 dev/                  fake router + dev overrides
 .preview/             per-PR preview contract (see Preview copies)
 docker-compose.podman.yml  rootless podman 4.x override (Speedtest Tracker, iperf3 on pasta)
 secrets/              router_key (git-ignored)
 ```
+
+How the parts fit together, where data lives and the rules the code keeps: [ARCHITECTURE.md](ARCHITECTURE.md).

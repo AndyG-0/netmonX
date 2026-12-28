@@ -4,10 +4,19 @@ All notable changes to netmonX are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-Add entries under **Unreleased** as you work. `scripts/release.sh` moves them
-under the new version when you cut a release.
+Add entries under **Unreleased** as you work. GitHub release notes are generated from the merged PRs
+(see RELEASING.md); this file is kept by hand.
 
 ## [Unreleased]
+
+**Releases are now promotions.** `main` publishes the `edge` images and moves the git tag `edge`; the **Promote**
+workflow retags those same images as `test` (`X.Y.Z-rc.N`) and then `stable` (`X.Y.Z`, `latest`), without a
+rebuild. Pushing a `v*` tag no longer builds anything, and the `X.Y` / `X` image tags are no longer made: pin a
+full version or use `stable`. `sha-` image tags now have 12 hex digits.
+
+### Changed
+- Every base image is pinned by digest (Dependabot keeps the digests current), and `netmonx-blackbox` runs as
+  `nobody` (group 0) instead of root; its ICMP probes use unprivileged ping sockets.
 
 **Upgrading from a repository copy:** netmonX now runs from four images, and `docker-compose.yml` no longer
 mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`, then in `.env`:

@@ -25,10 +25,11 @@ updates:
       - dependency-name: cryptography
         versions: [">=47"]
 
-  # FROM lines of every image netmonX publishes: Grafana, Prometheus and blackbox_exporter releases reach the
-  # netmonx-grafana/-prometheus/-blackbox images this way.
+  # FROM lines of every image netmonX publishes (pinned by digest, so this also picks up rebuilt base images):
+  # Grafana, Prometheus and blackbox_exporter releases reach the netmonx-grafana/-prometheus/-blackbox images
+  # this way. /.preview is the demo stand-ins image (demo.Dockerfile).
   - package-ecosystem: docker
-    directories: [/collector, /images/grafana, /images/prometheus, /images/blackbox, /dev/fake-router]
+    directories: [/collector, /images/grafana, /images/prometheus, /images/blackbox, /dev/fake-router, /.preview]
     schedule: { interval: daily }
     labels: [dependencies]
     ignore:
