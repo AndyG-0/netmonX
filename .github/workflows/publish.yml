@@ -1,19 +1,19 @@
-# Build and push the netmonX images to ghcr.io, and create a GitHub Release for version tags.
+# The edge channel (claude-queue's `release` standard): build and push the netmonX images to ghcr.io from main,
+# then move the git tag `edge` to the commit.
 # Images: netmonx-collector, netmonx-grafana, netmonx-prometheus, netmonx-blackbox (linux/amd64 + linux/arm64),
-# always all four with the same tags, so NETMONX_VERSION in .env picks one consistent set.
+# always all four with the same tags, so NETMONX_VERSION in .env picks one consistent set. Two test doubles are
+# pushed with them for the server's edge copy (.preview/preview.toml [edge]): netmonx-fake-router and
+# netmonx-preview-demo.
 #
-#   push to main, nightly   -> :edge, :edge-YYYYMMDD, :sha-<short>   (edge channel; nightly picks up upstream
-#                              base-image fixes and Dependabot merges, which don't trigger a push run)
-#   tag v1.2.3              -> :1.2.3, :1.2, :1 (from 1.0.0 on), plus :latest and :stable when 1.2.3 is the
-#                              highest stable version (a hotfix for an older line doesn't move them)
-#   tag v1.3.0-rc.1         -> :1.3.0-rc.1 only, plus a GitHub prerelease
-# Tags are made by scripts/release.sh. See RELEASING.md.
+#   push to main, nightly   -> :edge, :edge-YYYYMMDD, :sha-<12 hex>, then git tag `edge` (nightly picks up
+#                              upstream base-image fixes and Dependabot merges, which don't trigger a push run)
+# Releases are never built here: promote.yml (scripts/release.sh) retags the `:sha-` images of the commit tagged
+# `edge` as test or stable. See RELEASING.md.
 name: publish
 
 on:
   push:
     branches: [main]
-    tags: ["v*.*.*"]
   schedule:
     - cron: "41 4 * * *"
   workflow_dispatch:
@@ -21,13 +21,10 @@ on:
 permissions:
   contents: read
 
-# Never cancel a run that may be pushing images or creating a release.
+# Never cancel a run that may be pushing images or moving the edge tag.
 concurrency:
   group: publish-${{ github.ref }}
   cancel-in-progress: false
-
-env:
-  IMAGE_PREFIX: ghcr.io/andyg-0/netmonx
 
 jobs:
   ci:
@@ -37,41 +34,18 @@ jobs:
     name: version
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.v.outputs.version }}
       image-version: ${{ steps.v.outputs.image-version }}
-      prerelease: ${{ steps.v.outputs.prerelease }}
-      latest: ${{ steps.v.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-          fetch-tags: true
       - id: v
-        name: Check the tag against pyproject.toml and CHANGELOG.md
+        name: Image version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' collector/pyproject.toml)
-          latest=false
-          if [[ $GITHUB_REF == refs/tags/v* ]]; then
-            [[ ${GITHUB_REF_NAME#v} == "$version" ]] \
-              || { echo "::error::tag $GITHUB_REF_NAME doesn't match collector/pyproject.toml version $version"; exit 1; }
-            scripts/changelog.sh section "$version" > /dev/null \
-              || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
-            image_version=$version
-            # :latest/:stable only for the highest stable version, so a hotfix for an older line doesn't move them.
-            highest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- - | sed 's/^v//' | sort -V | tail -n1)
-            [[ $version != *-* && $version == "$highest" ]] && latest=true
-          else
-            image_version="$version+edge.${GITHUB_SHA::7}"
-          fi
-          prerelease=false; [[ $version == *-* ]] && prerelease=true
-          {
-            echo "version=$version"
-            echo "image-version=$image_version"
-            echo "prerelease=$prerelease"
-            echo "latest=$latest"
-          } >> "$GITHUB_OUTPUT"
-          echo "version $version, image version $image_version, prerelease $prerelease, latest $latest"
+          image_version="$version+edge.${GITHUB_SHA::12}"
+          echo "image-version=$image_version" >> "$GITHUB_OUTPUT"
+          echo "image version $image_version"
 
   build:
     name: build ${{ matrix.image }} ${{ matrix.platform }}
@@ -79,8 +53,16 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [collector, grafana, prometheus, blackbox]
+        image: [collector, grafana, prometheus, blackbox, fake-router, preview-demo]
         platform: [linux/amd64, linux/arm64]
+        # Build context and Dockerfile, as in docker-compose.yml and .preview/compose.yaml.
+        include:
+          - { image: collector, context: collector, file: collector/Dockerfile }
+          - { image: grafana, context: ., file: images/grafana/Dockerfile }
+          - { image: prometheus, context: ., file: images/prometheus/Dockerfile }
+          - { image: blackbox, context: ., file: images/blackbox/Dockerfile }
+          - { image: fake-router, context: dev/fake-router, file: dev/fake-router/Dockerfile }
+          - { image: preview-demo, context: collector, file: .preview/demo.Dockerfile }
     runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
@@ -112,8 +94,8 @@ jobs:
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ${{ matrix.image == 'collector' && 'collector' || '.' }}
-          file: ${{ matrix.image == 'collector' && 'collector/Dockerfile' || format('images/{0}/Dockerfile', matrix.image) }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -144,7 +126,7 @@ jobs:
     needs: [version, build]
     strategy:
       matrix:
-        image: [collector, grafana, prometheus, blackbox]
+        image: [collector, grafana, prometheus, blackbox, fake-router, preview-demo]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -152,6 +134,8 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/andyg-0/netmonx-${{ matrix.image }}
+      # :sha-<12 hex>, the tag scripts/release.sh promotes from.
+      DOCKER_METADATA_SHORT_SHA_LENGTH: 12
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -168,14 +152,9 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
-          # Prereleases get only {{version}} (the semver patterns skip them). latest/stable are set explicitly.
+          # Edge tags only: :latest, :test, :stable and versions are made by promote.yml, from the :sha- image.
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
-            type=raw,value=latest,enable=${{ needs.version.outputs.latest == 'true' }}
-            type=raw,value=stable,enable=${{ needs.version.outputs.latest == 'true' }}
             type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=edge-{{date 'YYYYMMDD'}},enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,enable=${{ github.ref == 'refs/heads/main' }}
@@ -183,6 +162,13 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         run: |
           mapfile -t tags < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          # A :sha- tag is written once. Promotions retag it, so a nightly rebuild of the same commit must not
+          # replace it: test and stable get the build that edge first ran. (:edge still takes the rebuild.)
+          sha_tag="$IMAGE:sha-${GITHUB_SHA::12}"
+          if docker buildx imagetools inspect "$sha_tag" >/dev/null 2>&1; then
+            echo "$sha_tag already exists; leaving it as it is"
+            mapfile -t tags < <(jq -r --arg s "$sha_tag" '.tags[] | select(. != $s)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          fi
           ((${#tags[@]})) || { echo "::error::no image tags for $GITHUB_REF"; exit 1; }
           args=(); for t in "${tags[@]}"; do args+=(-t "$t"); done
           for d in *; do args+=("$IMAGE@sha256:$d"); done
@@ -199,65 +185,19 @@ jobs:
           echo "### $IMAGE" >> "$GITHUB_STEP_SUMMARY"
           jq -r '.tags[] | "- `" + . + "`"' <<< "$DOCKER_METADATA_OUTPUT_JSON" >> "$GITHUB_STEP_SUMMARY"
 
-  release:
-    name: GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, merge]
+  # Last, once every image has its :edge and :sha- tags: the git tag `edge` marks the commit those images were
+  # built from. promote.yml promotes that commit (and its :sha- images) to test, and test to stable.
+  tag-edge:
+    name: move the edge tag
+    if: github.ref == 'refs/heads/main'
+    needs: merge
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write   # move the `edge` tag
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The compose file and .env.example are all a new install needs; the bundle adds the docs and examples.
-      - name: Release files
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
+      - name: Move the edge tag
         run: |
-          mkdir -p dist
-          cp docker-compose.yml docker-compose.podman.yml dist/
-          cp .env.example dist/env.example
-          tar -czf "dist/netmonx-$VERSION.tar.gz" --transform "s,^,netmonx-$VERSION/," \
-            docker-compose.yml docker-compose.podman.yml .env.example config/collector/devices.yml.example \
-            secrets/README.md README.md RELEASING.md CHANGELOG.md LICENSE
-          (cd dist && sha256sum -- * > SHA256SUMS)
-          ls -l dist; tar -tzf "dist/netmonx-$VERSION.tar.gz"
-      - name: Release notes
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
-        run: |
-          {
-            scripts/changelog.sh section "$VERSION"
-            echo
-            if [[ $PRERELEASE == true ]]; then
-              echo "### Release candidate"
-              echo
-              echo "For testing before $VERSION becomes stable. Set \`NETMONX_VERSION=$VERSION\` in \`.env\`."
-              echo
-            fi
-            echo "### Install or upgrade"
-            echo
-            echo "Set \`NETMONX_VERSION=$VERSION\` in \`.env\`, then:"
-            echo
-            echo '```sh'
-            echo "docker compose pull && docker compose up -d"
-            echo '```'
-            echo
-            echo "New install: download \`docker-compose.yml\` and \`env.example\` (save it as \`.env\`) below and follow the README."
-            echo
-            echo "Images (linux/amd64, linux/arm64):"
-            for i in collector grafana prometheus blackbox; do echo "- \`$IMAGE_PREFIX-$i:$VERSION\`"; done
-          } > notes.md
-          cat notes.md
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
-          LATEST: ${{ needs.version.outputs.latest }}
-        run: |
-          flags=(--latest="$LATEST"); [[ $PRERELEASE == true ]] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "netmonX $GITHUB_REF_NAME" \
-            --notes-file notes.md --generate-notes "${flags[@]}" dist/*
+          git tag -f edge "$GITHUB_SHA"
+          git push --force origin refs/tags/edge

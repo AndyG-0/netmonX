@@ -1,0 +1,92 @@
+# Promote: the `release-promote` item in claude-queue's STANDARDS.md.
+#
+# Promotes what edge already built to `test` or `stable` with scripts/release.sh (copied from
+# claude-queue's docs/templates/release.sh): no rebuild, a vX.Y.Z (or vX.Y.Z-rc.N) GitHub release with generated
+# notes, the channel's git tag moved, and each image retagged `:<channel>` and `:<version>`.
+# Three ways to run it, all this same workflow:
+#   - the Actions tab: "Promote", then "Run workflow";
+#   - a claude-queue release issue (the runner runs `gh workflow run promote.yml -f channel=...`);
+#   - `gh workflow run promote.yml -f channel=stable` from a terminal.
+#
+# netmonX: RELEASE_IMAGES lists every image publish.yml pushes (preview.toml's [edge] lacks netmonx-blackbox).
+# The release also carries the files an install needs (docker-compose.yml, env.example, a bundle with the docs),
+# taken from the promoted commit.
+# It passes claude-queue's workflow checks: `contents: write` and `packages: write` are the only writes, it runs
+# only from `workflow_dispatch` on the default branch, the inputs reach the shell only through `env`, and the only
+# action is actions/checkout.
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to promote to (test takes edge; stable takes test)
+        type: choice
+        options: [test, stable]
+        required: true
+      version:
+        description: Version override, e.g. 1.4.0 (empty = from the merged PRs' labels)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false   # never interrupt a promotion half way
+
+jobs:
+  promote:
+    # Only the default branch's copy of this workflow and of scripts/release.sh may promote.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # the release, its tag and the moved channel tag
+      packages: write   # retag the images on ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # every tag and commit, for the version and the release notes
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # The compose files and .env.example are all a new install needs; the bundle adds the docs and examples.
+      # Taken from the commit being promoted (the one release.sh promotes), not from main's head.
+      - name: Release files
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          from=edge; [ "$CHANNEL" = stable ] && from=test
+          git rev-parse --verify --quiet "refs/tags/$from^{commit}" >/dev/null \
+            || { echo "::error::there is no \`$from\` tag yet"; exit 1; }
+          mkdir -p dist
+          git show "$from:docker-compose.yml" > dist/docker-compose.yml
+          git show "$from:docker-compose.podman.yml" > dist/docker-compose.podman.yml
+          git show "$from:.env.example" > dist/env.example
+          git archive --prefix=netmonx/ -o dist/netmonx.tar.gz "$from" \
+            docker-compose.yml docker-compose.podman.yml .env.example config/collector/devices.yml.example \
+            secrets/README.md README.md RELEASING.md CHANGELOG.md LICENSE
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          ls -l dist; tar -tzf dist/netmonx.tar.gz
+
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_TEST_CHANNEL: "true"
+          # Every image publish.yml pushes. Not just preview.toml's [edge]: the preview runs a stand-in for
+          # netmonx-blackbox, but installs run the real one.
+          RELEASE_IMAGES: >-
+            ghcr.io/andyg-0/netmonx-collector ghcr.io/andyg-0/netmonx-grafana ghcr.io/andyg-0/netmonx-prometheus
+            ghcr.io/andyg-0/netmonx-blackbox ghcr.io/andyg-0/netmonx-fake-router ghcr.io/andyg-0/netmonx-preview-demo
+          RELEASE_ASSETS: "dist/*"
+        run: |
+          set -- "$CHANNEL"
+          if [ -n "$VERSION" ]; then set -- "$@" --version "$VERSION"; fi
+          bash scripts/release.sh "$@"
