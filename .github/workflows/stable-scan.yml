@@ -1,6 +1,6 @@
 # Weekly vulnerability scan of the stable images (:latest). Stable tags are never rebuilt in place, so when an
 # upstream fix exists (the fixed version is usually already on edge), this opens or updates one issue asking for a
-# patch release, and closes it once a release has the fixes. See RELEASING.md.
+# promotion of edge to stable, and closes it once a release has the fixes. See RELEASING.md.
 name: stable scan
 
 on:
@@ -29,8 +29,8 @@ jobs:
           total=0
           {
             echo "Fixable HIGH and CRITICAL vulnerabilities in the stable (\`:latest\`) images, found by the weekly scan."
-            echo "Fixed versions usually reach \`edge\` within a day (Dependabot, nightly builds); cut a patch release"
-            echo "(\`./dev.sh release patch\`) to bring them to stable."
+            echo "Fixed versions usually reach \`edge\` within a day (Dependabot, nightly builds); promote edge to"
+            echo "\`test\`, then \`stable\` (Actions → Promote, or \`gh workflow run promote.yml -f channel=test\`)."
             echo
           } > report.md
           for i in collector grafana prometheus blackbox; do

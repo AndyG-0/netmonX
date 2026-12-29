@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 How to work in netmonX. The [README](README.md) covers what it does, setup for users and the preview contract;
-[RELEASING.md](RELEASING.md) covers images, channels and releases. This file is the short version for contributors.
+[RELEASING.md](RELEASING.md) covers images, channels and releases; [ARCHITECTURE.md](ARCHITECTURE.md) the components,
+where state lives and the boundaries. This file is the short version for contributors.
 
 ## Install, run, test
 

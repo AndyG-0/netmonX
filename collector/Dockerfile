@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Pinned by digest (Dependabot's docker ecosystem keeps it current); the tag is for readers.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # Set by CI: the release version, or <version>+edge.<sha> for builds of main.
 ARG VERSION=

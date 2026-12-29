@@ -9,7 +9,7 @@
 #   ./dev.sh containers      (re)start only the containers, e.g. after changing .env or dashboards
 #   ./dev.sh check           lint, format check, types, tests, dashboard and compose checks (same as CI)
 #   ./dev.sh recon           capture read-only router output into recon/
-#   ./dev.sh release patch   cut a release (see scripts/release.sh --help)
+#   ./dev.sh release test    promote edge to test (or stable: test to stable); see scripts/release.sh --help
 #   ./dev.sh ps | logs [svc] | stop | down
 #
 #   FAST=1 ./dev.sh          poll every 5 s / 30 s and scrape every 5 s, for quick testing

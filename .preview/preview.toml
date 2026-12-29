@@ -23,3 +23,18 @@ health_path = "/api/health"
 [expose.prometheus]            # Status > Targets shows every scrape job up (all answered by the fakes)
 port = 9090
 health_path = "/-/healthy"
+
+# The edge copy: the server runs compose.yaml (without e2e) with these images' :edge tag, pushed by
+# .github/workflows/publish.yml on every merge to main. Promotion (promote.yml's RELEASE_IMAGES) retags these
+# and netmonx-blackbox, which installs run but the preview replaces with a stand-in.
+# The stand-ins and the seed's `history` service all run the one demo image; the fake router is published too,
+# so the edge copy needs no build.
+[edge]
+router = "ghcr.io/andyg-0/netmonx-fake-router"
+asus-collector = "ghcr.io/andyg-0/netmonx-collector"
+smokeping = "ghcr.io/andyg-0/netmonx-preview-demo"
+blackbox = "ghcr.io/andyg-0/netmonx-preview-demo"
+speedtest-tracker = "ghcr.io/andyg-0/netmonx-preview-demo"
+history = "ghcr.io/andyg-0/netmonx-preview-demo"
+prometheus = "ghcr.io/andyg-0/netmonx-prometheus"
+grafana = "ghcr.io/andyg-0/netmonx-grafana"

@@ -4,13 +4,14 @@
 # with ALERT_NTFY_URL set, sends alerts to ntfy.
 
 # Both dashboard variants (with and without the NetAlertX link), with placeholders for the URLs.
-FROM python:3.12-alpine3.22 AS dashboards
+# Base images are pinned by digest (Dependabot's docker ecosystem keeps them current); the tags are for readers.
+FROM python:3.12-alpine3.22@sha256:a190708a2dec1bd18b1decb539f8e8f5407abaa9bf39cacda583f7f8c11db322 AS dashboards
 WORKDIR /src
 COPY scripts/build_dashboards.py scripts/
 RUN python3 scripts/build_dashboards.py --out /out/netalertx >/dev/null \
     && python3 scripts/build_dashboards.py --netalertx-url "" --out /out/plain >/dev/null
 
-FROM grafana/grafana:13.4.1
+FROM grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
 
 # Set by CI: the release version, or <version>+edge.<sha> for builds of main.
 ARG VERSION=

@@ -16,15 +16,21 @@ An install needs only `docker-compose.yml` and `.env`. `NETMONX_VERSION` in `.en
 | `NETMONX_VERSION` | What you get | Changes when |
 |---|---|---|
 | `0.4.0` | one stable release, pinned (recommended) | you change it |
-| `0.4` | newest `0.4.x` patch release | a patch release |
-| `latest` or `stable` | newest stable release | a stable release that is the highest version |
-| `0.5.0-rc.1` | a release candidate | never (each candidate has its own tag) |
+| `stable` or `latest` | newest stable release | a promotion to stable |
+| `test` | the current release candidate | a promotion to test |
+| `0.5.0-rc.1` | one release candidate | never (each candidate has its own tag) |
 | `edge` | `main`, rebuilt nightly with upstream updates | every merge to `main`, and every night |
-| `edge-20261210`, `sha-1a2b3c4` | one particular edge build | never |
+| `edge-20261210`, `sha-1a2b3c4d5e6f` | one particular edge build | never |
 
-Stable tags are built once, from the release tag, and never rebuilt in place: what you tested is what you run.
-Upstream fixes reach stable through a new patch release. `edge` is the opposite: it follows `main` and upstream
+Releases are never built: a promotion retags images that already ran on edge. A release candidate is the
+`sha-` build of the commit tagged `edge`, and the stable release is that same candidate, so what you tested is what
+you run. A `sha-` tag is written once: the nightly rebuild of an unchanged `main` refreshes `edge` but leaves it
+alone. Base images are pinned by digest, so an upstream base image update arrives as a Dependabot commit with its
+own `sha-` build. Upstream fixes reach stable through a new promotion. `edge` is the opposite: it follows `main` and upstream
 closely, and it is where updates get tested before they become stable.
+
+The git tags `edge`, `test` and `stable` mark the commit each channel runs; `vX.Y.Z` and `vX.Y.Z-rc.N` tags mark
+releases.
 
 ## How updates flow
 
@@ -33,58 +39,57 @@ upstream release (Grafana, Prometheus, Python, packages, actions)
   -> Dependabot PR (daily for images, weekly for Python and actions)
   -> CI ("ci passed": lint, tests, each image built + smoke tested + scanned, end to end against a fake router)
   -> patch/minor: merges by itself (auto-merge); major: waits for a person
-  -> main -> edge images (same night at the latest)
-  -> release candidate (optional) -> stable release
+  -> main -> edge images and the `edge` git tag (same night at the latest)
+  -> promote to test (release candidate) -> promote to stable
 ```
 
 - **`.github/dependabot.yml`**: the `FROM` lines of every image and the compose images are checked daily; Python
   and GitHub Actions weekly. Patch and minor updates are grouped apart from majors, so a major never holds back the rest.
 - **`.github/workflows/dependabot-automerge.yml`**: turns on GitHub auto-merge for Dependabot patch and minor PRs.
   GitHub merges them only once the required **ci passed** check is green. Majors get a comment and stay open.
-- **`.github/workflows/publish.yml`**: on every push to `main` and every night it runs CI and then pushes all four
-  images as `edge`, `edge-<date>` and `sha-<short>`. The nightly run pulls base images again without the build
-  cache, so OS package fixes land even when no file changed. It also picks up auto-merged PRs: a merge made with
-  the workflow token doesn't start a push run of its own.
+- **`.github/workflows/publish.yml`**: on every push to `main` and every night it runs CI, pushes all four
+  images (and the two test doubles the server's edge copy runs, see `.preview/preview.toml` `[edge]`) as `edge`,
+  `edge-<date>` and `sha-<12 hex>`, and then moves the git tag `edge` to the commit. The nightly run pulls base
+  images again without the build cache, so OS package fixes land even when no file changed. It also picks up
+  auto-merged PRs: a merge made with the workflow token doesn't start a push run of its own.
+- **`.github/workflows/promote.yml`**: run by hand; promotes edge to test or test to stable (below).
 - **`.github/workflows/stable-scan.yml`**: every Monday it scans the `latest` images with Trivy. If there are
   fixable HIGH/CRITICAL vulnerabilities it opens (or updates) the issue *Stable images have fixable
   vulnerabilities*: that's the cue for a patch release. It closes the issue when a release fixes them.
 
 ## Cutting a release
 
-Versions follow [semver](https://semver.org). The version lives in `collector/pyproject.toml`; tags are `vX.Y.Z`.
-Write notes under `## [Unreleased]` in `CHANGELOG.md` as you go (PR by PR).
+Versions follow [semver](https://semver.org); tags are `vX.Y.Z` (stable) and `vX.Y.Z-rc.N` (test). Label each PR
+(`breaking`, `feature`/`enhancement`, `bug`, `dependencies`): the labels pick the next version and group the
+release notes (`.github/release.yml`).
 
-On an up-to-date, clean `main` with CI green:
+Promote from the Actions tab (**Promote** → **Run workflow**), or from a terminal:
 
 ```sh
-./dev.sh release minor --pre rc   # 0.3.2 -> 0.4.0-rc.1: candidate images, a GitHub prerelease
-#   test it: NETMONX_VERSION=0.4.0-rc.1 in .env on a test machine (or your own), docker compose pull && up -d
-./dev.sh release pre              # 0.4.0-rc.1 -> 0.4.0-rc.2, after fixes
-./dev.sh release --finalize       # 0.4.0-rc.2 -> 0.4.0: stable, latest
-./dev.sh release patch            # 0.4.0 -> 0.4.1: a fix release (no candidate needed)
-./dev.sh release patch --dry-run  # show what would change, change nothing
+gh workflow run promote.yml -f channel=test     # edge -> test: release candidate v0.4.0-rc.1, a GitHub prerelease
+#   test it: NETMONX_VERSION=test (or 0.4.0-rc.1) in .env on a test machine, docker compose pull && up -d
+gh workflow run promote.yml -f channel=test     # again after fixes reached edge: v0.4.0-rc.2
+gh workflow run promote.yml -f channel=stable   # test -> stable: v0.4.0, stable, latest
+gh workflow run promote.yml -f channel=test -f version=1.0.0   # pick the version yourself
 ```
 
-`scripts/release.sh` checks the branch and tree, runs `./dev.sh check`, bumps the version (and `NETMONX_VERSION`
-in `.env.example` for stable releases), moves the Unreleased notes under the new version, commits, checks that the
-commit really has the new version, tags and pushes. The tag starts `publish.yml`, which refuses a tag that doesn't
-match `pyproject.toml`, builds and tags the images, and creates the GitHub Release with the CHANGELOG section,
-`docker-compose.yml`, `env.example` and a bundle with the docs.
+`scripts/release.sh` (the same as `./dev.sh release test|stable`; add `--dry-run` to see what it would do) takes
+the commit the `edge` tag points to (for stable: the `test` tag), works out the version from the last `vX.Y.Z` tag
+and the labels of the PRs merged since (`breaking` major, `feature` minor, anything else patch; stable keeps the
+candidate's version), retags every image's `sha-<commit>` build as `<channel>` and `<version>` (stable also
+`latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and a bundle with
+the docs (from that commit), and moves the channel's git tag last.
 
-When to use a release candidate: upstream majors (a new Grafana or Prometheus major), dashboard or alert changes,
-anything that touches the compose file. A patch release with only dependency updates that have been on edge for a
-few days can go straight to stable.
+Every stable release goes through test first. A candidate with only dependency updates that have been on edge for a
+few days can be promoted to stable right away; upstream majors, dashboard or alert changes and anything that
+touches the compose file deserve some time on test.
 
-### A fix for an older line
-
-Releases are cut from `main`. If `main` has moved on to 0.5 and 0.4 needs a fix, branch from the tag
-(`git switch -c release-0.4 v0.4.1`), fix, and tag `v0.4.2` there by hand. `publish.yml` gives it `0.4.2` and
-`0.4`, but not `latest` or `stable`: those only move for the highest stable version.
+`CHANGELOG.md` is still kept by hand under `## [Unreleased]`; the GitHub release notes are generated from the PRs.
 
 ### A broken release
 
-Never move or delete a pushed tag: someone may have pulled it. Release the next patch version with the fix, and
-say in its notes what was wrong with the previous one.
+Never move or delete a version tag: someone may have pulled it. Merge the fix, promote it to test and then stable,
+and say in the release notes what was wrong with the previous one.
 
 ## Repository settings this relies on
 
@@ -92,4 +97,7 @@ say in its notes what was wrong with the previous one.
 - **Ruleset for `main`**: pull request required (squash), and **Require status checks to pass** with
   `ci passed`. Without the required check, auto-merge would merge Dependabot PRs before CI finishes.
 - **Packages**: each `netmonx-*` package on ghcr.io is **public** (a new package starts private; change it under
-  the package's settings after its first push) and linked to this repository.
+  the package's settings after its first push) and linked to this repository. That includes the test doubles
+  `netmonx-fake-router` and `netmonx-preview-demo`, which the server's edge copy pulls.
+- **Tags `edge`, `test`, `stable`**: moved by the workflows with `git push --force`, so no tag ruleset may block
+  force-pushing them.
