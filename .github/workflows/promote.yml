@@ -61,7 +61,8 @@ jobs:
         env:
           CHANNEL: ${{ inputs.channel }}
         run: |
-          from=edge; [ "$CHANNEL" = stable ] && from=test
+          from="edge"
+          if [ "$CHANNEL" = stable ]; then from="test"; fi
           git rev-parse --verify --quiet "refs/tags/$from^{commit}" >/dev/null \
             || { echo "::error::there is no \`$from\` tag yet"; exit 1; }
           mkdir -p dist
