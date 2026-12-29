@@ -33,6 +33,28 @@ def _list(name: str, default: str = "") -> list[str]:
     return [p.strip() for p in _env(name, default).split(",") if p.strip()]
 
 
+DEFAULT_KNOWN_HOSTS = "/run/secrets/known_hosts"  # secrets/known_hosts on the host, written by scripts/setup.sh
+
+
+def _known_hosts() -> str | None:
+    """Path of the known_hosts file that verifies the router's host key, or None (no checking).
+
+    Unset ROUTER_KNOWN_HOSTS means DEFAULT_KNOWN_HOSTS; empty turns checking off. A path that isn't a regular file
+    (missing, or the empty directory Docker makes for a missing bind-mount source) also turns it off, with a
+    warning, so installs without the file keep working.
+    """
+    path = _env("ROUTER_KNOWN_HOSTS", DEFAULT_KNOWN_HOSTS)
+    if path and not os.path.isfile(path):
+        log.warning("ROUTER_KNOWN_HOSTS %s is not a file; host key checking is off", path)
+        path = ""
+    if not path:
+        log.warning(
+            "router host key is not verified; run scripts/setup.sh to write secrets/known_hosts (see the README)"
+        )
+        return None
+    return path
+
+
 @dataclass
 class Config:
     router_host: str
@@ -69,12 +91,7 @@ class Config:
         host = _env("ROUTER_HOST")
         if not host:
             raise SystemExit("ROUTER_HOST is required")
-        known_hosts = _env("ROUTER_KNOWN_HOSTS") or None
-        if known_hosts and not os.path.exists(known_hosts):
-            log.warning("ROUTER_KNOWN_HOSTS %s not found; host key checking is off", known_hosts)
-            known_hosts = None
-        if known_hosts is None:
-            log.warning("router host key is not verified; set ROUTER_KNOWN_HOSTS to enable checking")
+        known_hosts = _known_hosts()
         isp_hop = _env("ISP_HOP", "auto")
         if isp_hop not in ("auto", "none"):
             safe_host(isp_hop)

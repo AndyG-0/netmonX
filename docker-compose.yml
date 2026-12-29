@@ -21,7 +21,9 @@ services:
       ROUTER_PORT: ${ROUTER_PORT:-22}
       ROUTER_USER: ${ROUTER_USER:-admin}
       ROUTER_KEY_PATH: /run/secrets/router_key
-      ROUTER_KNOWN_HOSTS: ${ROUTER_KNOWN_HOSTS:-}
+      # Router and mesh node host keys (secrets/known_hosts, written by scripts/setup.sh). Without the file the
+      # collector logs a warning and doesn't check host keys.
+      ROUTER_KNOWN_HOSTS: ${ROUTER_KNOWN_HOSTS:-/run/secrets/known_hosts}
       ROUTER_PING_TARGETS: ${ROUTER_PING_TARGETS:-1.1.1.1,8.8.8.8}
       ROUTER_PING6_TARGETS: ${ROUTER_PING6_TARGETS:-2606:4700:4700::1111,2001:4860:4860::8888}
       PING_COUNT: ${PING_COUNT:-5}
@@ -57,7 +59,9 @@ services:
     # Run as the host user that owns secrets/router_key, so the key can stay chmod 600.
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     volumes:
-      - ./secrets/router_key:/run/secrets/router_key:ro
+      # The whole folder (router_key, known_hosts), so a missing known_hosts is just a missing file. Keep only
+      # collector files in secrets/: the collector can read all of it.
+      - ./secrets:/run/secrets:ro
       - ./config/collector:/etc/netmonx:ro
       - collector_state:/var/lib/netmonx
 
