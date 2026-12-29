@@ -18,6 +18,9 @@ full version or use `stable`. `sha-` image tags now have 12 hex digits.
 - **Prometheus is published on `127.0.0.1` only** (new `PROMETHEUS_BIND`, default `127.0.0.1`). It has no login,
   so on the LAN it bypassed Grafana's. Open `http://localhost:9090` on the host or through an SSH tunnel; set
   `PROMETHEUS_BIND=0.0.0.0` to get the old behaviour.
+- New `PUSHGATEWAY_BIND` (default `0.0.0.0`, as before) sets the host address the Pushgateway (iperf3 profile)
+  listens on. It has no login; it stays on every interface because `scripts/lan-speed.sh` pushes from other
+  machines. The README's LAN speed test section now spells out the risk.
 - Every base image is pinned by digest (Dependabot keeps the digests current), and `netmonx-blackbox` runs as
   `nobody` (group 0) instead of root; its ICMP probes use unprivileged ping sockets.
 

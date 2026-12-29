@@ -29,7 +29,8 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
   365 days. Do you want it as an optional profile (remote-write) or as a replacement?
 - **DNS filtering:** the router hands out 1.1.1.1 / 8.8.8.8 and DNS filtering is off, so you don't seem to run
   Pi-hole or AdGuard. Pi-hole v6 also changed its API. Worth doing only if you plan to run one; which?
-- **Pushgateway** (iperf3 profile) has no auth; anything on the LAN can push to it. Fine at home?
+- **Pushgateway** (iperf3 profile) has no auth; anything on the LAN can push to it. It stays on every interface
+  because `lan-speed.sh` pushes from LAN machines; `PUSHGATEWAY_BIND` narrows it. Fine at home?
 - **Digest privacy:** `DIGEST_NAMES` is off by default because ntfy.sh topics are public by name.
 - **OUI dataset:** vendor names need Wireshark's `manuf` file (~2 MB, GPL-2 distribution). I didn't commit it; `scripts/update-oui.sh` fetches it. Commit it (or bake it into the image) if you want vendors out of the box.
 

@@ -144,11 +144,13 @@ services:
     ports: ["${IPERF3_PORT:-5201}:5201/tcp", "${IPERF3_PORT:-5201}:5201/udp"]
     profiles: ["iperf3"]
 
-  # Receives results from scripts/lan-speed.sh for Prometheus. No login: anyone on the LAN can push to it.
+  # Receives results from scripts/lan-speed.sh for Prometheus. No login: anyone who can reach the port can push
+  # or delete metrics. It stays on all interfaces by default because lan-speed.sh pushes from other machines on
+  # the LAN; PUSHGATEWAY_BIND narrows it to one host address (127.0.0.1 turns LAN pushes off).
   pushgateway:
     image: prom/pushgateway:v1.11.5
     restart: unless-stopped
-    ports: ["${PUSHGATEWAY_PORT:-9091}:9091"]
+    ports: ["${PUSHGATEWAY_BIND:-0.0.0.0}:${PUSHGATEWAY_PORT:-9091}:9091"]
     profiles: ["iperf3"]
 
   # Weekly digest to ntfy (uptime, outages, latency, speed, new devices). Enable with COMPOSE_PROFILES=digest.
