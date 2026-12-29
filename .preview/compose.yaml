@@ -124,6 +124,8 @@ services:
     environment:
       # Anyone can look around without logging in (Viewer). The admin password is generated per preview by the
       # runner (preview.toml [generated]) and read from the file Grafana's /run.sh is pointed at; never fixed in git.
+      # Without that file (or with an empty one) netmonx-entrypoint.sh refuses to start rather than fall back to
+      # Grafana's default admin password.
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/GRAFANA_ADMIN_PASSWORD
       GF_AUTH_ANONYMOUS_ENABLED: "true"

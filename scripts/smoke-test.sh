@@ -45,8 +45,24 @@ case $kind in
     ;;
 
   grafana)
+    # A missing, empty or blank admin password file must stop the container, not fall back to Grafana's default
+    # password. Bounded by `timeout`: an image without the check would just keep running.
+    : > "$tmp/empty" && printf ' \n\n' > "$tmp/blank" && chmod 644 "$tmp/empty" "$tmp/blank"
+    for case in missing empty blank; do
+      mount=()
+      [[ $case != missing ]] && mount=(-v "$tmp/$case:/run/secrets/pw:ro")
+      if out=$(timeout 60 "$engine" run --rm "${mount[@]}" -e GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/pw \
+        "$image" 2>&1); then
+        fail "started with a $case admin password file"
+      fi
+      grep -q 'refusing to start' <<<"$out" || fail "$case admin password file: no refusal (got: ${out:0:300})"
+    done
+    echo "grafana: refuses a missing, empty or blank admin password file"
+
+    # The preview's way in: the admin password from a file (GF_SECURITY_ADMIN_PASSWORD__FILE).
     pw=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')  # a throwaway admin password for this run
-    run -p "127.0.0.1:$port:3000" -e "GF_SECURITY_ADMIN_PASSWORD=$pw" \
+    printf '%s\n' "$pw" > "$tmp/pw" && chmod 644 "$tmp/pw"
+    run -p "127.0.0.1:$port:3000" -v "$tmp/pw:/run/secrets/pw:ro" -e GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/pw \
       -e NETALERTX_URL=http://nas.example:20211 -e SPEEDTEST_APP_URL=http://nas.example:18765 \
       -e ALERT_NTFY_URL=https://ntfy.example/smoke "$image"
     api() { curl -sf --user "admin:$pw" "localhost:$port$1"; }
