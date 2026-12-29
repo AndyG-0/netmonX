@@ -14,8 +14,13 @@ services:
     image: netmonx-collector:dev
     pull_policy: build
     depends_on: [fake-router]
+    environment:
+      # The dev key, outside the read-only /run/secrets folder mount (a file mount inside it may not work).
+      ROUTER_KEY_PATH: /run/dev/router_key
+      # The fake router makes a new host key on every start, and secrets/known_hosts (if any) is the real router's.
+      ROUTER_KNOWN_HOSTS: ""
     volumes:
-      - ./secrets/dev_key:/run/secrets/router_key:ro
+      - ./secrets/dev_key:/run/dev/router_key:ro
 
   prometheus:
     build: { context: ., dockerfile: images/prometheus/Dockerfile }

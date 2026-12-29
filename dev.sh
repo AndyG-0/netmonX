@@ -150,11 +150,13 @@ run_collector() {  # run_collector [fake]
     STATE_DIR=${STATE_DIR:-$ROOT/dev/.state}
   if [[ ${1:-} == fake ]]; then
     dev_key
+    # The fake router makes a new host key on every start: no host key checking.
     export ROUTER_HOST=127.0.0.1 ROUTER_PORT=2222 ROUTER_USER=root ROUTER_KEY_PATH=$ROOT/secrets/dev_key \
-      MESH_NODES=none FAST_INTERVAL=${FAST_INTERVAL:-10} SLOW_INTERVAL=${SLOW_INTERVAL:-30}
+      ROUTER_KNOWN_HOSTS='' MESH_NODES=none FAST_INTERVAL=${FAST_INTERVAL:-10} SLOW_INTERVAL=${SLOW_INTERVAL:-30}
   else
-    # The container path from .env doesn't exist here; use the key in secrets/.
+    # The container paths from .env don't exist here; use the files in secrets/.
     [[ ${ROUTER_KEY_PATH:-} && -f ${ROUTER_KEY_PATH:-} ]] || export ROUTER_KEY_PATH=$ROOT/secrets/router_key
+    [[ ${ROUTER_KNOWN_HOSTS:-} && -f ${ROUTER_KNOWN_HOSTS:-} ]] || export ROUTER_KNOWN_HOSTS=$ROOT/secrets/known_hosts
     [[ -f $ROUTER_KEY_PATH ]] || die "no SSH key at $ROUTER_KEY_PATH (see secrets/README.md)"
     nc -z -G 3 "$ROUTER_HOST" "${ROUTER_PORT:-22}" 2>/dev/null \
       || die "nothing listening on $ROUTER_HOST:${ROUTER_PORT:-22}. Enable SSH (LAN only) in the router UI, or use ./dev.sh fake"

@@ -67,6 +67,19 @@ def test_closed_connection_is_replaced(monkeypatch):
     assert rc._conn is fresh
 
 
+def test_known_hosts_reaches_asyncssh(monkeypatch):
+    rc = ssh.RouterConnection("10.0.0.1", 22, "admin", "/key", "/run/secrets/known_hosts", metrics=SelfMetrics())
+    seen = {}
+
+    async def connect(*args, **kwargs):
+        seen.update(kwargs)
+        return Conn()
+
+    monkeypatch.setattr(ssh.asyncssh, "connect", connect)
+    asyncio.run(rc.run(fast_snapshot()))
+    assert seen["known_hosts"] == "/run/secrets/known_hosts"
+
+
 def test_command_timeout_overrides_the_default():
     rc = make(timeout=0.05)
     rc._conn = Conn(delay=0.2)

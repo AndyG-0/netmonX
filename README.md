@@ -39,7 +39,8 @@ To check this yourself, run `nvram show | md5sum` on the router before and after
 **Quick way:** after getting the files (step 3), run `scripts/setup.sh`. It asks a few questions, writes `.env`
 (generated Grafana password and Speedtest key), makes `secrets/router_key` and shows the public key to paste into the
 router, checks the login (`nvram get` only) and puts your router and mesh node IPs into `SMOKEPING_LOCAL` in `.env`.
-Then go to step 4. The manual steps below do the same thing.
+It also saves the router's and mesh nodes' SSH host keys in `secrets/known_hosts` after you confirm their
+fingerprints, so the collector only talks to the real router. Then go to step 4. The manual steps below do the same thing.
 
 ### 1. Router SSH (once)
 
@@ -56,6 +57,16 @@ Then go to step 4. The manual steps below do the same thing.
    ```
    The SSH username is your router's admin login name.
 3. Test it: `ssh -i secrets/router_key admin@192.168.50.1 'nvram get productid'`
+4. Save the router's host key, so the collector checks that it is talking to your router (add `-p <port>` if SSH
+   isn't on 22, and repeat the `ssh-keyscan` for each mesh node's IP with `>>`):
+   ```sh
+   ssh-keyscan 192.168.50.1 > secrets/known_hosts
+   ssh-keygen -lf secrets/known_hosts    # compare with the fingerprint ssh showed in step 3
+   ```
+   Without `secrets/known_hosts` the collector still runs, but logs a warning and accepts any host key. Then another
+   device on the LAN that takes over the router's IP could feed it fake data, including hiding the security alerts.
+   After a router reset or new mesh node, run `scripts/setup.sh` (or these commands) again; until then the
+   collector can't poll the changed node (`asus_up` 0, `Host key is not trusted` in its log).
 
 ### 2. Capture your router's real output (recommended)
 
@@ -83,7 +94,7 @@ Prometheus config are built in, so the server needs only two files. Download the
 mkdir netmonx && cd netmonx
 curl -fsSLO https://github.com/AndyG-0/netmonX/releases/latest/download/docker-compose.yml
 curl -fsSL -o .env https://github.com/AndyG-0/netmonX/releases/latest/download/env.example
-mkdir -p secrets config/collector     # router key (step 1) and optional device names
+mkdir -p secrets config/collector     # router key and known_hosts (step 1) and optional device names
 ```
 
 (`scripts/setup.sh` needs a clone of the repository; with only the two files, edit `.env` by hand.)
@@ -252,7 +263,7 @@ then catch Prometheus or the sqlite database mid-write. `--with-secrets` also st
 that file private. Works with docker or podman.
 
 `scripts/restore.sh backups/netmonx-backup-<date>.tar` replaces the data in those volumes (it asks first; `--yes`
-skips the question). It never overwrites an existing `.env`, router key or `devices.yml`. Before upgrading, take a backup.
+skips the question). It never overwrites an existing `.env`, router key, `known_hosts` or `devices.yml`. Before upgrading, take a backup.
 
 ### When the collector stops
 
@@ -440,5 +451,5 @@ dev.sh                local dev runner (collector on host, rest in containers)
 dev/                  fake router + dev overrides
 .preview/             per-PR preview contract (see Preview copies)
 docker-compose.podman.yml  rootless podman 4.x override (Speedtest Tracker, iperf3 on pasta)
-secrets/              router_key (git-ignored)
+secrets/              router_key, known_hosts (git-ignored; mounted into the collector at /run/secrets)
 ```

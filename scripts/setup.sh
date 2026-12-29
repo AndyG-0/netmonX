@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# First-time setup: writes .env, makes the router SSH key, checks the login and puts the router and mesh
-# node IPs in SMOKEPING_LOCAL (.env).
+# First-time setup: writes .env, makes the router SSH key, checks the login, puts the router and mesh
+# node IPs in SMOKEPING_LOCAL (.env) and saves their SSH host keys in secrets/known_hosts.
 #
 #   scripts/setup.sh          asks each question (Enter keeps the value in [brackets])
 #   scripts/setup.sh --yes    takes every default without asking (detected values, generated passwords)
@@ -119,6 +119,42 @@ else
   $yes || read -r -p "Press Enter when done... " _ || true
 fi
 
+# The collector checks the router's and mesh nodes' SSH host keys against secrets/known_hosts.
+save_host_keys() { # save_host_keys "HOSTS (one per line)"
+  local h keys scan
+  info "Router host keys (secrets/known_hosts)"
+  command -v ssh-keyscan >/dev/null 2>&1 || { warn "ssh-keyscan not found; host keys not saved"; return 0; }
+  scan=$(mktemp secrets/known_hosts.XXXX)
+  while IFS= read -r h; do
+    keys=$(ssh-keyscan -T 5 -p "$ROUTER_PORT" "$h" 2>/dev/null || true)
+    if [[ -n $keys ]]; then printf '%s\n' "$keys" >>"$scan"
+    else warn "no SSH host key from $h, so the collector won't trust it (a mesh node without SSH: MESH_SSH=false)"; fi
+  done <<<"$1"
+  sort -u -o "$scan" "$scan"
+  if [[ ! -s $scan ]]; then
+    rm -f "$scan"
+    warn "could not read any host key; the collector will run without checking them"
+    return 0
+  fi
+  if [[ -f secrets/known_hosts ]] && sort -u secrets/known_hosts | cmp -s - "$scan"; then
+    rm -f "$scan"
+    echo "secrets/known_hosts is up to date"
+    return 0
+  fi
+  echo "Fingerprints (the router's should match what ssh showed on your first login to it):"
+  ssh-keygen -lf "$scan" | sed 's/^/   /' || true
+  if [[ -f secrets/known_hosts ]]; then
+    warn "these differ from secrets/known_hosts. Expected after a router reset, a new mesh node or a firmware"
+    warn "update; otherwise another device may be answering for the router."
+    yesno "Replace secrets/known_hosts with these keys?" n || { rm -f "$scan"; echo "kept the old keys"; return 0; }
+  else
+    yesno "Save these keys so the collector checks them?" y || { rm -f "$scan"; return 0; }
+  fi
+  # Public keys only; readable by the collector's user (HOST_UID).
+  chmod 644 "$scan" && mv "$scan" secrets/known_hosts
+  echo "saved secrets/known_hosts"
+}
+
 ssh_opts=(-o ConnectTimeout=8 -o BatchMode=yes -o StrictHostKeyChecking=accept-new -p "$ROUTER_PORT"
           -i secrets/router_key)
 info "Checking the login to $ROUTER_USER@$ROUTER_HOST:$ROUTER_PORT"
@@ -133,6 +169,7 @@ if out=$(ssh "${ssh_opts[@]}" "$ROUTER_USER@$ROUTER_HOST" \
   # Smokeping pings these every second (plus SMOKEPING_INTERNET).
   set_env SMOKEPING_LOCAL "$(paste -sd' ' - <<<"$hosts")"
   echo "SMOKEPING_LOCAL=$(get_env SMOKEPING_LOCAL) in .env"
+  save_host_keys "$( (echo "$ROUTER_HOST"; echo "$hosts") | awk 'NF && !seen[$0]++')"
 else
   warn "SSH login failed:"
   printf "   %s\n" "$out" >&2

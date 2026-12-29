@@ -70,7 +70,7 @@ if [[ -f $work/devices.yml && ! -f config/collector/devices.yml ]]; then
   cp "$work/devices.yml" config/collector/devices.yml && echo "  config/collector/devices.yml: restored"
 fi
 if [[ -f $work/secrets.tar.gz ]]; then
-  for f in .env secrets/router_key; do
+  for f in .env secrets/router_key secrets/known_hosts; do
     if [[ -e $f ]]; then echo "  $f: exists, kept"
     else tar -xzf "$work/secrets.tar.gz" "$f" 2>/dev/null && echo "  $f: restored"; fi
   done

@@ -17,7 +17,15 @@ mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`
 - no more `python3 scripts/build_dashboards.py` after changing `NETALERTX_URL` or `SPEEDTEST_APP_URL`: Grafana
   fills them in when it starts.
 
+**Upgrading: router host key checking.** The collector now checks the router's and mesh nodes' SSH host keys
+against `secrets/known_hosts`. Take the new `docker-compose.yml` (it mounts all of `secrets/` at `/run/secrets`), run
+`docker compose up -d`, then run `scripts/setup.sh` again or create the file by hand (README, *Router SSH* step 4)
+and restart the collector. Until the file exists the collector works as before and logs a warning.
+
 ### Added
+- The collector verifies the router's and mesh nodes' SSH host keys. `scripts/setup.sh` saves them in
+  `secrets/known_hosts` after showing their fingerprints, and `ROUTER_KNOWN_HOSTS` now defaults to that file
+  (`/run/secrets/known_hosts`). A wrong key fails the poll (`asus_up` 0, `Host key is not trusted` in the log).
 - Per-PR preview copies (`.preview/`, claude-queue's contract): the branch's collector, Prometheus and Grafana against the
   fake router and stand-ins, with a week of made-up history and a demo login. Nothing real is probed. The fake router
   now uses documentation-range addresses and can fake `ping`/`traceroute` (`FAKE_NETWORK=1`).
