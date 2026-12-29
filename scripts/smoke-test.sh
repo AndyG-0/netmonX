@@ -48,14 +48,14 @@ case $kind in
     # A missing, empty or blank admin password file must stop the container, not fall back to Grafana's default
     # password. Bounded by `timeout`: an image without the check would just keep running.
     : > "$tmp/empty" && printf ' \n\n' > "$tmp/blank" && chmod 644 "$tmp/empty" "$tmp/blank"
-    for case in missing empty blank; do
+    for pwcase in missing empty blank; do
       mount=()
-      [[ $case != missing ]] && mount=(-v "$tmp/$case:/run/secrets/pw:ro")
+      [[ $pwcase != missing ]] && mount=(-v "$tmp/$pwcase:/run/secrets/pw:ro")
       if out=$(timeout 60 "$engine" run --rm "${mount[@]}" -e GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/pw \
         "$image" 2>&1); then
-        fail "started with a $case admin password file"
+        fail "started with a $pwcase admin password file"
       fi
-      grep -q 'refusing to start' <<<"$out" || fail "$case admin password file: no refusal (got: ${out:0:300})"
+      grep -q 'refusing to start' <<<"$out" || fail "$pwcase admin password file: no refusal (got: ${out:0:300})"
     done
     echo "grafana: refuses a missing, empty or blank admin password file"
 
