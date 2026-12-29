@@ -2,10 +2,12 @@
 
     GRAFANA_URL=http://host:port PROMETHEUS_URL=http://host:port [PREVIEW_ID=...] python3 smoke.py
 
+GRAFANA_ADMIN_PASSWORD_FILE (default /run/secrets/GRAFANA_ADMIN_PASSWORD) is the preview's generated admin password.
 Talks to the preview the way a browser does, at its published Grafana and Prometheus addresses, and only reads:
 it checks the stack is up, the fake router is being read, the seeded week of history is there, every dashboard's
-every panel query runs without an error, and the demo login works. Safe to run again and again on the same
-preview (no counts that earlier runs or a longer-lived preview would change). Standard library only.
+every panel query runs without an error, and the admin login with the generated password works. Safe to run again
+and again on the same preview (no counts that earlier runs or a longer-lived preview would change). Standard
+library only.
 Prints one line per check; exits 1 if any check failed.
 """
 
@@ -27,7 +29,10 @@ from typing import Any
 GRAFANA = os.environ.get("GRAFANA_URL", "http://localhost:3000").rstrip("/")
 PROMETHEUS = os.environ.get("PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
 PREVIEW_ID = os.environ.get("PREVIEW_ID", "")
-DEMO_USER, DEMO_PASSWORD = "admin", "netmonx-demo"  # preview.toml `login`
+DEMO_USER = "admin"
+# The preview's generated admin password (preview.toml [generated]): the same file Grafana reads it from.
+PASSWORD_FILE = os.environ.get("GRAFANA_ADMIN_PASSWORD_FILE", "/run/secrets/GRAFANA_ADMIN_PASSWORD")
+OLD_FIXED_PASSWORD = "netmonx-demo"  # what previews used before the password was generated; must not be it
 DASHBOARDS = {
     "netmonx-overview",
     "netmonx-isp",
@@ -244,14 +249,19 @@ def panel_queries():
     return f"{total} panels, {total - len(empty)} with data" + (f"; empty: {', '.join(empty)}" if empty else "")
 
 
-@check("the demo login works, with this preview's own session cookie")
+@check("the admin login works with the generated password, with this preview's own session cookie")
 def demo_login():
-    auth = base64.b64encode(f"{DEMO_USER}:{DEMO_PASSWORD}".encode()).decode()
+    # Grafana's /run.sh reads the file with shell command substitution, which drops trailing newlines; do the same.
+    with open(PASSWORD_FILE, encoding="utf-8") as f:
+        password = f.read().rstrip("\n")
+    assert password, f"{PASSWORD_FILE} is empty"
+    assert password != OLD_FIXED_PASSWORD, "the admin password is the old fixed one from git, not a generated one"
+    auth = base64.b64encode(f"{DEMO_USER}:{password}".encode()).decode()
     user = get_json(f"{GRAFANA}/api/user", {"Authorization": f"Basic {auth}"})
     assert user.get("login") == DEMO_USER and user.get("isGrafanaAdmin"), user
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    body = json.dumps({"user": DEMO_USER, "password": DEMO_PASSWORD}).encode()
+    body = json.dumps({"user": DEMO_USER, "password": password}).encode()
     get_json(f"{GRAFANA}/login", {"Content-Type": "application/json"}, body, opener)
     names = {c.name for c in jar if c.name.startswith("grafana_session") and not c.name.endswith("_expiry")}
     want = f"grafana_session_{PREVIEW_ID}" if PREVIEW_ID else None
