@@ -129,7 +129,7 @@ def targets_up():
     def run():
         active = get_json(f"{PROMETHEUS}/api/v1/targets?state=active")["data"]["activeTargets"]
         down = [
-            f"{t['labels']['job']}/{t['labels'].get('instance')}: {t['lastError']}"
+            f"{t['labels']['job']}/{t['labels'].get('instance')}: {t['health']} {t['lastError']}".rstrip()
             for t in active
             if t["health"] != "up" and t["labels"]["job"] != "pushgateway"
         ]
@@ -138,7 +138,10 @@ def targets_up():
         assert not down, "; ".join(down)
         return f"{len(active)} targets"
 
-    return eventually(run)
+    # The router's dns and lan_icmp targets come from the collector's HTTP SD, which Prometheus fetches once a
+    # minute: if the first fetch ran before the collector was up, they appear up to 60 s later and stay "unknown"
+    # until their first scrape (scrape_interval 15 s). Wait for one more refresh and scrape than that.
+    return eventually(run, timeout=150)
 
 
 @check("the collector reads the fake router")
