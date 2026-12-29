@@ -122,7 +122,10 @@ Speedtest Tracker on `pasta`, which tests at full speed, and Prometheus scrapes 
 This scrape config assumes `SPEEDTEST_PORT=18765`. Podman 5 and Docker don't need the override.
 
 - Grafana: `http://<host>:3000`. The *Overview* dashboard is the home page. *ISP*, *Router & mesh* and *Clients* are in the netmonX folder. *Device* shows one device (signal, link rate, traffic, where it was attached, DHCP lease); click a MAC on *Clients* to open it. *ISP report card* is a printable summary for any time range (uptime, outages, p95 latency, loss, median speed vs. `ISP_PLAN_DOWN`/`ISP_PLAN_UP`), handy as evidence when you call your ISP. *Status* is a compact page for a wall display: open `http://<host>:3000/d/netmonx-status?kiosk`. To show it without logging in, set `GRAFANA_ANONYMOUS=true` in `.env` (anyone who can reach Grafana can then view, not edit).
-- Prometheus targets: `http://<host>:9090/targets`. Every target should be UP. Speedtest stays down until you do step 5.
+- Prometheus targets: `http://localhost:9090/targets` on the host itself (Prometheus listens only on loopback; from
+  another machine use an SSH tunnel, `ssh -L 9090:localhost:9090 <host>`, or Grafana's *Explore*). Every target
+  should be UP. Speedtest stays down until you do step 5. `PROMETHEUS_BIND=0.0.0.0` publishes it on the LAN, with
+  no login.
 
 ### 5. Turn on Speedtest Tracker's metrics
 

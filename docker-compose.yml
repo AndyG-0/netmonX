@@ -101,7 +101,9 @@ services:
     image: ghcr.io/andyg-0/netmonx-prometheus:${NETMONX_VERSION:-latest}
     pull_policy: always
     restart: unless-stopped
-    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    # Loopback only by default: Prometheus has no login, so publishing it on the LAN would bypass Grafana's.
+    # Grafana and the digest reach it as prometheus:9090 on the compose network.
+    ports: ["${PROMETHEUS_BIND:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
