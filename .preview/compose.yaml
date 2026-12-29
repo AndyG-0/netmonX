@@ -11,7 +11,8 @@
 # - The seed (`history` service, see preview.toml) backfills a week of history for every series.
 # NetAlertX, iperf3, pushgateway and the digest are left out (host networking, or nothing to show).
 #
-# The runner sets PREVIEW_ID, PREVIEW_PROFILE and PREVIEW_URL_<SERVICE>; no other variables are allowed.
+# The runner sets PREVIEW_ID, PREVIEW_PROFILE and PREVIEW_URL_<SERVICE>; no other variables are allowed. The Grafana
+# admin password is the one secret: generated per preview (preview.toml [generated]), a file in /run/secrets/.
 # Keep it in step with docker-compose.yml when services, their env vars or their health checks change.
 
 x-demo: &demo
@@ -121,9 +122,10 @@ services:
     depends_on:
       - prometheus
     environment:
-      # Fixed demo account (shown on the PR). Anyone can also look around without logging in.
+      # Anyone can look around without logging in (Viewer). The admin password is generated per preview by the
+      # runner (preview.toml [generated]) and read from the file Grafana's /run.sh is pointed at; never fixed in git.
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: netmonx-demo
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/GRAFANA_ADMIN_PASSWORD
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       # Previews share the server's address with each other and the real netmonX, and browsers keep cookies per
@@ -147,6 +149,8 @@ services:
       GRAFANA_URL: ${PREVIEW_URL_GRAFANA}
       PROMETHEUS_URL: ${PREVIEW_URL_PROMETHEUS}
       PREVIEW_ID: ${PREVIEW_ID}
+      # The same generated file Grafana reads (preview.toml [generated]), for the admin login check.
+      GRAFANA_ADMIN_PASSWORD_FILE: /run/secrets/GRAFANA_ADMIN_PASSWORD
 
 volumes:
   router_keys:

@@ -39,7 +39,8 @@ and restart the collector. Until the file exists the collector works as before a
   `secrets/known_hosts` after showing their fingerprints, and `ROUTER_KNOWN_HOSTS` now defaults to that file
   (`/run/secrets/known_hosts`). A wrong key fails the poll (`asus_up` 0, `Host key is not trusted` in the log).
 - Per-PR preview copies (`.preview/`, claude-queue's contract): the branch's collector, Prometheus and Grafana against the
-  fake router and stand-ins, with a week of made-up history and a demo login. Nothing real is probed. The fake router
+  fake router and stand-ins, with a week of made-up history, anonymous Viewer access and an admin login whose
+  password is generated for each preview (never in git). Nothing real is probed. The fake router
   now uses documentation-range addresses and can fake `ping`/`traceroute` (`FAKE_NETWORK=1`).
 - An e2e smoke suite for those previews (`.preview/e2e/smoke.py`), run by the runner after the seed.
 - Images `netmonx-grafana` (dashboards, alert rules, datasource), `netmonx-prometheus` (scrape config, recording

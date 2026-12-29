@@ -10,11 +10,17 @@ entry = "grafana"
 startup_timeout_s = 600        # first build on an N100: the collector and stand-in images, Grafana's dashboards
 # A week of made-up history for every series the running stack exports (written once per fresh volume).
 seed = "history: python -m netmon_collector.preview.seed"
-login = "Dashboards open without a login; to edit, log in as admin / netmonx-demo (fake data only)"
+login = "Dashboards open without a login. To edit, log in as admin with the password in /run/secrets/GRAFANA_ADMIN_PASSWORD (grafana container). Fake data only."
 # Smoke tests after the seed (.preview/e2e/smoke.py): stack up, fake router read, history there, every panel query
 # runs, demo login. Read-only, a few seconds.
 e2e = "e2e: python -I smoke.py"
 e2e_timeout_s = 120
+
+# Made up by the runner for each preview, never in git, as files in each listed service's /run/secrets/. Grafana reads
+# its admin password from there (GF_SECURITY_ADMIN_PASSWORD__FILE); the e2e suite logs in with the same file.
+[generated]
+grafana = ["GRAFANA_ADMIN_PASSWORD"]
+e2e = ["GRAFANA_ADMIN_PASSWORD"]
 
 [expose.grafana]
 port = 3000
