@@ -15,7 +15,9 @@ die() { echo "netmonx: $*" >&2; exit 1; }
 # missing, unreadable or blank file would leave admin with Grafana's built-in default password on a fresh volume.
 if [ -n "${GF_SECURITY_ADMIN_PASSWORD__FILE+x}" ]; then
   pwfile=$GF_SECURITY_ADMIN_PASSWORD__FILE
-  [ -f "$pwfile" ] && [ -r "$pwfile" ] || die "admin password file '$pwfile' is missing or unreadable; refusing to start"
+  if [ ! -f "$pwfile" ] || [ ! -r "$pwfile" ]; then
+    die "admin password file '$pwfile' is missing or unreadable; refusing to start"
+  fi
   # Same as /run.sh: command substitution drops trailing newlines; whitespace alone is no password either.
   [ -n "$(tr -d '[:space:]' < "$pwfile")" ] || die "admin password file '$pwfile' is empty; refusing to start"
 fi
