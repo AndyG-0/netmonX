@@ -3,12 +3,24 @@
 #   NETALERTX_URL      NetAlertX link on the dashboards; empty leaves the link out
 #   SPEEDTEST_APP_URL  Speedtest Tracker link (default http://localhost:18765)
 #   ALERT_NTFY_URL     ntfy topic URL that gets every alert; empty: set contact points up in the Grafana UI
+#   GF_SECURITY_ADMIN_PASSWORD__FILE  when set, must name a readable file holding a non-blank password
 set -eu
 src=/usr/share/netmonx/dashboards
 dst=/var/lib/netmonx/dashboards
 ntfy=/etc/grafana/provisioning/alerting/netmonx-ntfy.yml
 
 die() { echo "netmonx: $*" >&2; exit 1; }
+
+# Fail closed. Grafana's /run.sh exports $(cat FILE) even when cat fails, and Grafana ignores an empty value, so a
+# missing, unreadable or blank file would leave admin with Grafana's built-in default password on a fresh volume.
+if [ -n "${GF_SECURITY_ADMIN_PASSWORD__FILE+x}" ]; then
+  pwfile=$GF_SECURITY_ADMIN_PASSWORD__FILE
+  if [ ! -f "$pwfile" ] || [ ! -r "$pwfile" ]; then
+    die "admin password file '$pwfile' is missing or unreadable; refusing to start"
+  fi
+  # Same as /run.sh: command substitution drops trailing newlines; whitespace alone is no password either.
+  [ -n "$(tr -d '[:space:]' < "$pwfile")" ] || die "admin password file '$pwfile' is empty; refusing to start"
+fi
 
 # Busybox's [ -w ] looks at permission bits only, so a read-only mount still passes. Try a real write.
 writable() { touch "$1/.netmonx-probe" 2>/dev/null && rm -f "$1/.netmonx-probe"; }

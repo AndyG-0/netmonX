@@ -20,6 +20,8 @@ full version or use `stable`. `sha-` image tags now have 12 hex digits.
   `PROMETHEUS_BIND=0.0.0.0` to get the old behaviour.
 - Every base image is pinned by digest (Dependabot keeps the digests current), and `netmonx-blackbox` runs as
   `nobody` (group 0) instead of root; its ICMP probes use unprivileged ping sockets.
+- `netmonx-grafana` refuses to start when `GF_SECURITY_ADMIN_PASSWORD__FILE` is set but the file is missing,
+  unreadable, empty or blank, instead of letting Grafana create the admin account with its default password.
 
 **Upgrading from a repository copy:** netmonX now runs from four images, and `docker-compose.yml` no longer
 mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`, then in `.env`:
