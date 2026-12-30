@@ -221,8 +221,12 @@ Prometheus Pushgateway (port 9091). From a laptop or desktop with `iperf3` insta
 pushes them to the *LAN speed tests* row of the *Clients* dashboard. Phones can use any iperf3 app against the same
 host and port, but those results stay on the phone. Test once on Wi-Fi and once wired, or in different rooms, to
 see whether a slow connection is the Wi-Fi or the ISP. The Pushgateway has no login, so anyone on the LAN can push
-numbers to it. On rootless podman 4.x, start it with the podman override (as for the rest of the stack) so iperf3
-runs on pasta and slirp4netns doesn't cap the results.
+or delete metrics there, and Prometheus keeps their labels (`honor_labels`), so pushed numbers show up in Grafana
+as they are. It listens on every interface because `lan-speed.sh` pushes from other machines. If the host is on more
+than one network, set `PUSHGATEWAY_BIND` in `.env` to its LAN address; `127.0.0.1` turns pushes from other machines
+off (iperf3 apps and `lan-speed.sh` still test, but nothing reaches the dashboard). On rootless podman 4.x, start it 
+with the podman override (as for the rest of the stack) so iperf3 runs on pasta and slirp4netns doesn't cap the
+results.
 
 ### 9. Home Assistant / MQTT (optional)
 
