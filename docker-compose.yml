@@ -85,7 +85,7 @@ services:
 
   # Scheduled speed tests, with its own web UI on :18765.
   speedtest-tracker:
-    image: lscr.io/linuxserver/speedtest-tracker:1.18.0
+    image: lscr.io/linuxserver/speedtest-tracker:1.19.0
     restart: unless-stopped
     ports: ["${SPEEDTEST_PORT:-18765}:80"]
     environment:
