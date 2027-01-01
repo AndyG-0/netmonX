@@ -15,12 +15,14 @@ An install needs only `docker-compose.yml` and `.env`. `NETMONX_VERSION` in `.en
 
 | `NETMONX_VERSION` | What you get | Changes when |
 |---|---|---|
-| `0.4.0` | one stable release, pinned (recommended) | you change it |
+| `v0.4.0` | one stable release, pinned (recommended) | you change it |
 | `stable` or `latest` | newest stable release | a promotion to stable |
 | `test` | the current release candidate | a promotion to test |
-| `0.5.0-rc.1` | one release candidate | never (each candidate has its own tag) |
+| `v0.5.0-rc.1` | one release candidate | never (each candidate has its own tag) |
 | `edge` | `main`, rebuilt nightly with upstream updates | every merge to `main`, and every night |
 | `edge-20261210`, `sha-1a2b3c4d5e6f` | one particular edge build | never |
+
+Already-published releases up to `0.3.2` were tagged without the leading `v` and keep those tags.
 
 Releases are never built: a promotion retags images that already ran on edge. A release candidate is the
 `sha-` build of the commit tagged `edge`, and the stable release is that same candidate, so what you tested is what
@@ -67,7 +69,7 @@ Promote from the Actions tab (**Promote** → **Run workflow**), or from a termi
 
 ```sh
 gh workflow run promote.yml -f channel=test     # edge -> test: release candidate v0.4.0-rc.1, a GitHub prerelease
-#   test it: NETMONX_VERSION=test (or 0.4.0-rc.1) in .env on a test machine, docker compose pull && up -d
+#   test it: NETMONX_VERSION=test (or v0.4.0-rc.1) in .env on a test machine, docker compose pull && up -d
 gh workflow run promote.yml -f channel=test     # again after fixes reached edge: v0.4.0-rc.2
 gh workflow run promote.yml -f channel=stable   # test -> stable: v0.4.0, stable, latest
 gh workflow run promote.yml -f channel=test -f version=1.0.0   # pick the version yourself
@@ -76,8 +78,8 @@ gh workflow run promote.yml -f channel=test -f version=1.0.0   # pick the versio
 `scripts/release.sh` (the same as `./dev.sh release test|stable`; add `--dry-run` to see what it would do) takes
 the commit the `edge` tag points to (for stable: the `test` tag), works out the version from the last `vX.Y.Z` tag
 and the labels of the PRs merged since (`breaking` major, `feature` minor, anything else patch; stable keeps the
-candidate's version), retags every image's `sha-<commit>` build as `<channel>` and `<version>` (stable also
-`latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and a bundle with
+candidate's version), retags every image's `sha-<commit>` build as `<channel>` and the git tag (`vX.Y.Z` or
+`vX.Y.Z-rc.N`; stable also `latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and a bundle with
 the docs (from that commit), and moves the channel's git tag last.
 
 Every stable release goes through test first. A candidate with only dependency updates that have been on edge for a
