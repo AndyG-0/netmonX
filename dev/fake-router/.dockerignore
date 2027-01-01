@@ -1,0 +1,7 @@
+# Only what dev/fake-router/Dockerfile copies.
+*
+!nvram
+!wl
+!ping
+!traceroute
+!entrypoint.sh

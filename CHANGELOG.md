@@ -10,9 +10,10 @@ Add entries under **Unreleased** as you work. GitHub release notes are generated
 ## [Unreleased]
 
 **Releases are now promotions.** `main` publishes the `edge` images and moves the git tag `edge`; the **Promote**
-workflow retags those same images as `test` (`X.Y.Z-rc.N`) and then `stable` (`X.Y.Z`, `latest`), without a
+workflow retags those same images as `test` (`vX.Y.Z-rc.N`) and then `stable` (`vX.Y.Z`, `latest`), without a
 rebuild. Pushing a `v*` tag no longer builds anything, and the `X.Y` / `X` image tags are no longer made: pin a
-full version or use `stable`. `sha-` image tags now have 12 hex digits.
+full version (with the leading `v` from the next release on; releases up to `0.3.2` keep their tags without it)
+or use `stable`. `sha-` image tags now have 12 hex digits.
 
 ### Changed
 - **Prometheus is published on `127.0.0.1` only** (new `PROMETHEUS_BIND`, default `127.0.0.1`). It has no login,
@@ -25,6 +26,7 @@ full version or use `stable`. `sha-` image tags now have 12 hex digits.
   `nobody` (group 0) instead of root; its ICMP probes use unprivileged ping sockets.
 - `netmonx-grafana` refuses to start when `GF_SECURITY_ADMIN_PASSWORD__FILE` is set but the file is missing,
   unreadable, empty or blank, instead of letting Grafana create the admin account with its default password.
+- The `dev/fake-router` test double now runs as non-root (`10001:0`, user `router`) on port `2222`.
 
 **Upgrading from a repository copy:** netmonX now runs from four images, and `docker-compose.yml` no longer
 mounts `config/`, `dashboards/` or `scripts/`. Take the new `docker-compose.yml`, then in `.env`:

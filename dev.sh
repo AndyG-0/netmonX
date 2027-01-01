@@ -151,7 +151,7 @@ run_collector() {  # run_collector [fake]
   if [[ ${1:-} == fake ]]; then
     dev_key
     # The fake router makes a new host key on every start: no host key checking.
-    export ROUTER_HOST=127.0.0.1 ROUTER_PORT=2222 ROUTER_USER=root ROUTER_KEY_PATH=$ROOT/secrets/dev_key \
+    export ROUTER_HOST=127.0.0.1 ROUTER_PORT=2222 ROUTER_USER=router ROUTER_KEY_PATH=$ROOT/secrets/dev_key \
       ROUTER_KNOWN_HOSTS='' MESH_NODES=none FAST_INTERVAL=${FAST_INTERVAL:-10} SLOW_INTERVAL=${SLOW_INTERVAL:-30}
   else
     # The container paths from .env don't exist here; use the files in secrets/.

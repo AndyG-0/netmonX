@@ -122,6 +122,5 @@ images carry no per-install settings: Grafana's entrypoint fills in URLs at star
   `netmonx_collector_build_info`) comes from `collector/pyproject.toml` at edge build time. Promotion doesn't
   rebuild, so a promoted image still reports `<pyproject version>+edge.<sha>`, and nothing bumps `pyproject.toml`
   any more.
-- `dev/fake-router` runs as root (like a real Asus login); it is a test double, published only for the edge copy.
 - `pushgateway` (iperf3 profile) accepts pushes and deletes from anyone on the LAN: `scripts/lan-speed.sh` pushes
   from other machines, so it can't be on loopback by default. `PUSHGATEWAY_BIND` narrows it to one host address.

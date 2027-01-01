@@ -26,6 +26,6 @@ services:
   fake-router:
     build: ./dev/fake-router
     cap_add: [NET_RAW]
-    ports: ["127.0.0.1:2222:22"]
+    ports: ["127.0.0.1:2222:2222"]
     volumes:
       - ./secrets/dev_key.pub:/keys/authorized_keys:ro
