@@ -97,8 +97,11 @@ jobs:
         with:
           persist-credentials: false
       # Every netmonX image is built from this checkout (dev/docker-compose.dev.yml).
+      # Start pushgateway before prometheus so its DNS A record exists before the first dns_sd lookup.
       - name: Start the stack against the fake router
-        run: scripts/dev-up.sh up -d --build --wait fake-router asus-collector prometheus grafana blackbox smokeping
+        run: |
+          scripts/dev-up.sh --profile iperf3 up -d --wait pushgateway
+          scripts/dev-up.sh --profile iperf3 up -d --build --wait fake-router asus-collector prometheus grafana blackbox smokeping
       - name: Collector reads the fake router over SSH
         run: |
           for _ in $(seq 60); do
@@ -123,6 +126,60 @@ jobs:
           done
           curl -s localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job) \(.health) \(.lastError)"'
           exit 1
+      - name: Prometheus keeps only lan_speed series from the pushgateway
+        run: |
+          for _ in $(seq 30); do curl -sf localhost:9091/-/ready >/dev/null && break; sleep 1; done
+          curl -sf localhost:9091/-/ready >/dev/null || { echo "pushgateway never got ready"; exit 1; }
+          # Push spoofed metrics first, then a valid lan_speed payload matching scripts/lan-speed.sh.
+          # Once the valid series shows up in Prometheus, the same scrape saw the spoofed ones too.
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/asus/instance/spoofed <<'EOF'
+          asus_wan_up{wan="0"} 0
+          EOF
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/lan_speed/instance/spoofed <<'EOF'
+          asus_up{node="spoofed"} 99
+          EOF
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/evil/client/spoofed <<'EOF'
+          # TYPE netmonx_lan_speed_bits gauge
+          netmonx_lan_speed_bits{direction="upload"} 999
+          EOF
+          enc=$(printf '%s' "e2e-test" | base64 | tr '+/' '-_' | tr -d '=\n')
+          curl -sS --fail-with-body --data-binary @- "http://localhost:9091/metrics/job/lan_speed/client@base64/$enc" <<'EOF'
+          # TYPE netmonx_lan_speed_bits gauge
+          netmonx_lan_speed_bits{direction="upload"} 123000000
+          netmonx_lan_speed_bits{direction="download"} 456000000
+          # TYPE netmonx_lan_speed_timestamp_seconds gauge
+          netmonx_lan_speed_timestamp_seconds 1700000000
+          EOF
+          pg_metrics=$(curl -sf localhost:9091/metrics)
+          grep -q 'asus_up{.*node="spoofed"' <<<"$pg_metrics" \
+            || { echo "pushgateway did not expose the spoofed asus_up metric"; exit 1; }
+          q() { curl -sf localhost:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result | length'; }
+          found=0
+          for _ in $(seq 60); do
+            if [[ $(q 'netmonx_lan_speed_bits{job="lan_speed",client="e2e-test",direction="upload"} == 123000000') -eq 1 ]]; then
+              found=1; break
+            fi
+            sleep 2
+          done
+          if [[ $found -ne 1 ]]; then
+            echo "lan_speed upload metric never reached Prometheus"
+            curl -s localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job) \(.health) \(.lastError)"'
+            exit 1
+          fi
+          check_count() {
+            local expr=$1 want=$2 got
+            got=$(q "$expr")
+            [[ $got -eq $want ]] || { echo "query '$expr': got $got series, want $want"; exit 1; }
+          }
+          check_count 'up{job="pushgateway"} == 1' 1
+          check_count 'netmonx_lan_speed_bits{job="lan_speed",client="e2e-test",direction="download"} == 456000000' 1
+          check_count 'netmonx_lan_speed_timestamp_seconds{job="lan_speed",client="e2e-test"}' 1
+          check_count '{instance="spoofed"}' 0
+          check_count '{job="evil"}' 0
+          check_count 'netmonx_lan_speed_bits{job!="lan_speed"}' 0
+          check_count '{__name__=~"push_time_seconds|push_failure_time_seconds"}' 0
+          check_count '{job="pushgateway",__name__=~"go_.*|process_.*"}' 0
+          echo "pushgateway: kept lan_speed series; dropped spoofed and pushgateway metrics"
       - name: Grafana serves the dashboards with data
         run: |
           # The fake-router stack's throwaway password, from dev/dev.env.
@@ -144,10 +201,10 @@ jobs:
           echo "Grafana couldn't query asus_up from Prometheus"; exit 1
       - name: Logs
         if: failure()
-        run: scripts/dev-up.sh logs --no-color
+        run: scripts/dev-up.sh --profile iperf3 logs --no-color
       - name: Stop
         if: always()
-        run: scripts/dev-up.sh down -v
+        run: scripts/dev-up.sh --profile iperf3 down -v
 
   secrets:
     name: secret scan

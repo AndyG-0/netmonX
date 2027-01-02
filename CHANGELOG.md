@@ -21,6 +21,9 @@ full version or use `stable`. `sha-` image tags now have 12 hex digits.
 - New `PUSHGATEWAY_BIND` (default `0.0.0.0`, as before) sets the host address the Pushgateway (iperf3 profile)
   listens on. It has no login; it stays on every interface because `scripts/lan-speed.sh` pushes from other
   machines. The README's LAN speed test section now spells out the risk.
+- **Prometheus now keeps only `netmonx_lan_speed_*` series with `job="lan_speed"` from the Pushgateway.** Other
+  metrics pushed to it (for example spoofed `asus_*` series) and Pushgateway's own `go_*`/`process_*`/`push_*`
+  metrics are dropped before storage.
 - Every base image is pinned by digest (Dependabot keeps the digests current), and `netmonx-blackbox` runs as
   `nobody` (group 0) instead of root; its ICMP probes use unprivileged ping sockets.
 - `netmonx-grafana` refuses to start when `GF_SECURITY_ADMIN_PASSWORD__FILE` is set but the file is missing,
