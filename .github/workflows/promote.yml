@@ -2,7 +2,7 @@
 #
 # Promotes what edge already built to `test` or `stable` with scripts/release.sh (copied from
 # claude-queue's docs/templates/release.sh): no rebuild, a vX.Y.Z (or vX.Y.Z-rc.N) GitHub release with generated
-# notes, the channel's git tag moved, and each image retagged `:<channel>` and `:<version>`.
+# notes, the channel's git tag moved, and each image retagged `:<channel>` and `:vX.Y.Z`.
 # Three ways to run it, all this same workflow:
 #   - the Actions tab: "Promote", then "Run workflow";
 #   - a claude-queue release issue (the runner runs `gh workflow run promote.yml -f channel=...`);

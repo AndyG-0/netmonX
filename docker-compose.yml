@@ -2,7 +2,7 @@
 # Start: cp .env.example .env (then edit), add secrets/router_key, then `docker compose pull && docker compose up -d`.
 # Everything netmonX adds (collector, dashboards, alert rules, Prometheus and probe config) is built into the
 # ghcr.io/andyg-0/netmonx-* images, so this file and .env are all you need. NETMONX_VERSION in .env picks
-# the release channel: a version such as 0.4.0 (pinned), latest (newest stable) or edge (main, rebuilt nightly).
+# the release channel: a version such as v0.4.0 (pinned), latest (newest stable) or edge (main, rebuilt nightly).
 # The netmonX images use pull_policy: always, so every `up` fetches the newest build of that channel (latest and
 # edge move; a pinned version never changes, so for it this is only a quick check). A running container keeps its
 # image until it is recreated: `docker compose up -d` does that when the image changed, podman-compose needs

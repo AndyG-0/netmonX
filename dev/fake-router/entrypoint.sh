@@ -1,26 +1,22 @@
 #!/bin/sh
 set -e
-install -d -m 700 /root/.ssh
+install -d -m 700 /home/router/.ssh
 # Dev and CI mount the public half of secrets/dev_key at /keys/authorized_keys. A preview can't mount host files,
-# so there /keys is an empty named volume, shared with the collector: make a throwaway key pair in it, once,
-# readable by the collector's user (KEY_OWNER).
+# so there /keys is an empty named volume, shared with the collector (both uid 10001): make a throwaway key pair
+# in it, once.
 if [ ! -f /keys/authorized_keys ]; then
   [ -f /keys/router_key ] || ssh-keygen -q -t ed25519 -N '' -C netmonx-preview -f /keys/router_key
-  chown "${KEY_OWNER:-10001}" /keys/router_key
   chmod 600 /keys/router_key
   cp /keys/router_key.pub /keys/authorized_keys
 fi
-install -m 600 /keys/authorized_keys /root/.ssh/authorized_keys
-# FAKE_NETWORK=1 (previews, which have no NET_RAW and must not probe anything real): `ping` and `traceroute`
-# print made-up results, and the WAN has a made-up public address and gateway (documentation ranges).
+install -m 600 /keys/authorized_keys /home/router/.ssh/authorized_keys
+# FAKE_NETWORK=1 (previews, which have no NET_RAW and must not probe anything real): the Dockerfile's ping and
+# traceroute wrappers run the fake scripts when /etc/fake-router/wan exists, and nvram reports a made-up public
+# WAN address and gateway (documentation ranges).
 if [ "${FAKE_NETWORK:-0}" = 1 ]; then
-  for tool in ping traceroute; do
-    for dir in /bin /usr/bin /usr/sbin; do
-      if [ -e "$dir/$tool" ]; then ln -sf "/usr/local/share/fake-router/$tool" "$dir/$tool"; fi
-    done
-  done
-  mkdir -p /etc/fake-router
   printf 'wan_ip=203.0.113.45\ngw=203.0.113.1\n' > /etc/fake-router/wan
+else
+  rm -f /etc/fake-router/wan
 fi
 cat > /var/lib/misc/dnsmasq.leases <<LEASES
 86213 7c:d9:5c:11:22:33 192.0.2.23 Pixel-8 01:7c:d9:5c:11:22:33
@@ -48,4 +44,4 @@ JSON
 # The main router's copy of a node's settings; the collector reads only cfg_alias (the node's name in the app).
 echo '{"wireless":{"wl0_ssid":"HomeNet"},"misc":{"cfg_alias":"Office"}}' > '/tmp/02:00:00:AA:BB:02.json'
 # -s: no password logins, -R: create host keys, -F/-E: foreground, log to stderr
-exec dropbear -F -E -R -s -p 22
+exec dropbear -F -E -R -s -p 2222

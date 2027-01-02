@@ -255,9 +255,10 @@ To roll back, set the previous version and run the same commands.
 
 `NETMONX_VERSION` picks the tag of all four netmonX images:
 
-- a version such as `0.4.0`: pinned (recommended). Upgrade by changing it.
+- a version such as `v0.4.0`: pinned (recommended). Upgrade by changing it. (Releases up to `0.3.2` have no
+  leading `v`.)
 - `stable` (or `latest`): the newest stable release.
-- `test`, or a release candidate such as `0.5.0-rc.1`: a release being tried before it becomes stable.
+- `test`, or a release candidate such as `v0.5.0-rc.1`: a release being tried before it becomes stable.
 - `edge`: the `main` branch, rebuilt every night with upstream updates (Grafana, Prometheus, OS packages). For a
   test machine: it gets fixes first, and breakage first.
 
@@ -444,8 +445,8 @@ GitHub Actions (`.github/workflows/`):
   and arm64, pushes them to ghcr.io as `edge`, `edge-<date>` and `sha-<12 hex>`, and moves the git tag `edge` to
   the commit. Nightly runs use fresh base images and no cache.
 - **`promote.yml`** (Actions → Promote → Run workflow, channel `test` or `stable`) runs `scripts/release.sh`: it
-  retags the `sha-` images of the commit tagged `edge` as `test` and `X.Y.Z-rc.N` (or those of `test` as `stable`,
-  `X.Y.Z` and `latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and
+  retags the `sha-` images of the commit tagged `edge` as `test` and `vX.Y.Z-rc.N` (or those of `test` as `stable`,
+  `vX.Y.Z` and `latest`), creates the GitHub release with generated notes, `docker-compose.yml`, `env.example` and
   a bundle, and moves the channel's git tag. Nothing is rebuilt.
 - **`dependabot-automerge.yml`**: Dependabot patch and minor updates merge by themselves once **ci passed** is green.
 - **`stable-scan.yml`**: weekly Trivy scan of the stable images; opens an issue when a promotion is due.

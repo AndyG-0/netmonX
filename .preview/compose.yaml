@@ -33,11 +33,10 @@ services:
     restart: unless-stopped
     environment:
       FAKE_NETWORK: "1"
-      KEY_OWNER: "10001"  # the collector image's user
     volumes:
       - router_keys:/keys
     healthcheck:
-      test: ["CMD-SHELL", "test -s /root/.ssh/authorized_keys && pidof dropbear"]
+      test: ["CMD-SHELL", "test -s /home/router/.ssh/authorized_keys && pidof dropbear"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -51,8 +50,8 @@ services:
         condition: service_healthy
     environment:
       ROUTER_HOST: router
-      ROUTER_PORT: "22"
-      ROUTER_USER: root
+      ROUTER_PORT: "2222"
+      ROUTER_USER: router
       ROUTER_KEY_PATH: /keys/router_key
       # Answered by the fake router's fake ping; nothing is sent.
       ROUTER_PING_TARGETS: 1.1.1.1,8.8.8.8
