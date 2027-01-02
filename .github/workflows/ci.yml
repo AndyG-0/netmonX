@@ -132,24 +132,26 @@ jobs:
           curl -sf localhost:9091/-/ready >/dev/null || { echo "pushgateway never got ready"; exit 1; }
           # Push spoofed metrics first, then a valid lan_speed payload matching scripts/lan-speed.sh.
           # Once the valid series shows up in Prometheus, the same scrape saw the spoofed ones too.
-          curl -sf --data-binary @- http://localhost:9091/metrics/job/asus/instance/spoofed <<'EOF'
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/asus/instance/spoofed <<'EOF'
           asus_wan_up{wan="0"} 0
           EOF
-          curl -sf --data-binary @- http://localhost:9091/metrics/job/lan_speed/instance/spoofed <<'EOF'
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/lan_speed/instance/spoofed <<'EOF'
           asus_up{node="spoofed"} 99
           EOF
-          curl -sf --data-binary @- http://localhost:9091/metrics/job/evil/client/spoofed <<'EOF'
+          curl -sS --fail-with-body --data-binary @- http://localhost:9091/metrics/job/evil/client/spoofed <<'EOF'
+          # TYPE netmonx_lan_speed_bits gauge
           netmonx_lan_speed_bits{direction="upload"} 999
           EOF
           enc=$(printf '%s' "e2e-test" | base64 | tr '+/' '-_' | tr -d '=\n')
-          curl -sf --data-binary @- "http://localhost:9091/metrics/job/lan_speed/client@base64/$enc" <<'EOF'
+          curl -sS --fail-with-body --data-binary @- "http://localhost:9091/metrics/job/lan_speed/client@base64/$enc" <<'EOF'
           # TYPE netmonx_lan_speed_bits gauge
           netmonx_lan_speed_bits{direction="upload"} 123000000
           netmonx_lan_speed_bits{direction="download"} 456000000
           # TYPE netmonx_lan_speed_timestamp_seconds gauge
           netmonx_lan_speed_timestamp_seconds 1700000000
           EOF
-          curl -sf localhost:9091/metrics | grep -q 'asus_up{.*node="spoofed"' \
+          pg_metrics=$(curl -sf localhost:9091/metrics)
+          grep -q 'asus_up{.*node="spoofed"' <<<"$pg_metrics" \
             || { echo "pushgateway did not expose the spoofed asus_up metric"; exit 1; }
           q() { curl -sf localhost:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result | length'; }
           found=0
