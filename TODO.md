@@ -4,35 +4,15 @@ Ideas for future work, grouped by priority. Inspiration in [brackets].
 Rule for everything here: router access stays read-only (`collector/netmon_collector/commands.py`).
 Effort: S = an evening, M = a weekend, L = bigger.
 
-## Overnight run (branch `todo-overnight`, not pushed)
+## Known limits
 
-22 commits, one per item (`git log --oneline main..todo-overnight`), each passing `./dev.sh check`. All router
-access stays read-only. Grafana loads all 7 dashboards and 24 alert rules without errors on the fake stack.
-Still open: neighbouring networks, backhaul quality, wired per-client traffic, app usage, DNS filtering,
-VictoriaMetrics and more models (notes on each below).
-
-Follow-up fixes (2026-11-12): mesh node names on every node series and dashboard, paged Online timeline,
-Device dashboard opens on a named device, hints on the opt-in ping/LAN-speed panels, `dev.sh` service discovery
-and profiles. Also fixed: alert summaries had never rendered (`$$labels` isn't unescaped by Grafana 13).
-
-Firmware gotchas (now in the code comments and tests):
+Firmware gotchas (also in the code comments and tests):
 - `sh` on this firmware is a Broadcom memory peek/poke tool, not a shell. `test_commands_are_read_only` blocks it.
 - `ethctl <if> media-type <value>` *sets* the link mode, so the port speeds come from `/tmp/diag_port_status.json`.
 
 Not verified on real hardware or in a browser: the `vts_rulelist` format, dual-WAN, `ping6`, WireGuard,
 syslog patterns for web login failures/radar/OOM, the topology and device dashboards' look, MQTT with a real
 Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert fires on its own.
-
-## Questions for Andy
-
-- **VictoriaMetrics:** I didn't swap it in for Prometheus. That's a design choice, and Prometheus already keeps
-  365 days. Do you want it as an optional profile (remote-write) or as a replacement?
-- **DNS filtering:** the router hands out 1.1.1.1 / 8.8.8.8 and DNS filtering is off, so you don't seem to run
-  Pi-hole or AdGuard. Pi-hole v6 also changed its API. Worth doing only if you plan to run one; which?
-- **Pushgateway** (iperf3 profile) has no auth; anything on the LAN can push to it. It stays on every interface
-  because `lan-speed.sh` pushes from LAN machines; `PUSHGATEWAY_BIND` narrows it. Fine at home?
-- **Digest privacy:** `DIGEST_NAMES` is off by default because ntfy.sh topics are public by name.
-- **OUI dataset:** vendor names need Wireshark's `manuf` file (~2 MB, GPL-2 distribution). I didn't commit it; `scripts/update-oui.sh` fetches it. Commit it (or bake it into the image) if you want vendors out of the box.
 
 ## P1: high value, uses data we already collect or can read cheaply
 
@@ -46,7 +26,7 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
 - [x] **Vendor lookup by MAC OUI** (S) [UniFi fingerprinting, Fing]: bundle an offline OUI table
       (IEEE / Wireshark `manuf`) and add a `vendor` label to `asus_client_info`. Show "random/private MAC"
       when the locally-administered bit is set.
-      Done: Private-MAC detection always on; maker names from an optional Wireshark `manuf` file (`OUI_FILE`, fetched by `scripts/update-oui.sh`). The dataset isn't committed: see Questions for Andy.
+      Done: Private-MAC detection always on; maker names from an optional Wireshark `manuf` file (`OUI_FILE`, fetched by `scripts/update-oui.sh`). The dataset isn't committed; see README.
 - [x] **Device names / owners / groups file** (S) [UniFi aliases, Firewalla groups]: optional
       `config/devices.yml` mapping MAC → name, owner, type (phone, IoT, PC). Exported as labels so panels can be
       filtered by owner or device type.
@@ -143,8 +123,8 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
       endpoint (`/sd/clients`, `/sd/nodes`) and Prometheus probes clients with blackbox ICMP. Opt-in, rate-limited.
       Done: collector serves `/sd/nodes`, `/sd/dns`, `/sd/clients` (Prometheus HTTP SD). `lan_clients` blackbox ICMP job, opt-in with `LAN_CLIENT_PING=true`, once a minute, at most `LAN_CLIENT_PING_MAX` (50) online devices on the main LAN. Panels on Clients & Wi-Fi.
 - [x] **Auto-discovered ping targets** (S): the same `/sd/nodes` endpoint fills mesh nodes and the ISP hop
-      into a blackbox ICMP job. No more hand-editing `config/smokeping/config.yml`.
-      Done: `lan_icmp` blackbox job fed by `/sd/nodes` (router, mesh nodes, ISP gateway); panel on Router & Mesh. Smokeping keeps its static list (its exporter has no SD).
+      into a blackbox ICMP job. Smokeping targets come from `SMOKEPING_LOCAL` / `SMOKEPING_INTERNET` in `.env`.
+      Done: `lan_icmp` blackbox job fed by `/sd/nodes` (router, mesh nodes, ISP gateway); panel on Router & Mesh. Smokeping takes `SMOKEPING_LOCAL` / `SMOKEPING_INTERNET` from `.env` (its exporter has no SD).
 - [x] **Templated router IP** (S): the `dns` job in `prometheus.yml` hard-codes 192.168.50.1. Generate it
       from `ROUTER_HOST`, or use the SD endpoint.
       Done: the `dns` job gets the router from `/sd/dns`, which follows `ROUTER_HOST`.
@@ -162,6 +142,8 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
       Done: `iperf3` compose profile (iperf3 server + Pushgateway, found by Prometheus via DNS SD so there's no down target without the profile) and `scripts/lan-speed.sh <host> [name]` (upload + download, pushes `netmonx_lan_speed_bits{client,direction}`). "LAN speed tests" row on Clients. Tested end to end in podman. Phone apps can't push; their results stay on the phone.
 - [ ] **DNS filtering integration** (S) [Pi-hole, AdGuard]: optional compose profile with an exporter for
       Pi-hole/AdGuard Home if the user runs one: queries, block %, top clients.
+      Open question: the router hands out 1.1.1.1 / 8.8.8.8 and DNS filtering is off, so Pi-hole/AdGuard don't
+      appear to be in use here. Pi-hole v6 also changed its API. Worth doing only if you plan to run one; which?
 - [x] **Collector self-metrics** (S): per-command SSH duration histogram, reconnect counter, and output parse
       failures.
       Done: `netmonx_collector_ssh_command_duration_seconds`, `_ssh_command_errors_total`, `_ssh_connects_total`, `_parse_failures_total`; "Collector" row on Router & Mesh.
@@ -180,8 +162,9 @@ Home Assistant. `CONFIG_VOLATILE_KEYS` may need tuning if the config-drift alert
       Done: `scripts/backup.sh` (stops the project's containers, tars each volume through a throwaway alpine container, optional `--live` and `--with-secrets`) and `scripts/restore.sh` (asks first, recreates missing volumes, never overwrites an existing .env/key). Tested with podman on a throwaway project.
 - [ ] **Long-term downsampling** (M): optional VictoriaMetrics in place of Prometheus, for years of data at low
       disk use.
+      Open question: Prometheus already keeps 365 days. Optional profile (remote-write) or a replacement?
 - [x] **Setup wizard** (M): `scripts/setup.sh` writes `.env`, makes the key, and fills in IPs from recon output.
-      Done: `scripts/setup.sh` (`--yes` takes defaults): detects TZ, gateway and host IP, generates the Grafana password and Speedtest key, makes the key and shows it, tests the login with `nvram get` only, writes router + mesh IPs from `cfg_device_list` into smokeping's config. Re-runnable; keeps existing values. Tested against the real router in a scratch copy (repo config not changed).
+      Done: `scripts/setup.sh` (`--yes` takes defaults): detects TZ, gateway and host IP, generates the Grafana password and Speedtest key, makes the key and shows it, tests the login with `nvram get` only, writes router + mesh IPs from `cfg_device_list` into `SMOKEPING_LOCAL` in `.env`. Re-runnable; keeps existing values. Tested against the real router in a scratch copy (repo config not changed).
 - [x] **Repo hygiene** (S): `git init` and a CI workflow running `./dev.sh check`. Publish a multi-arch collector
       image (arm64 for a Pi/NAS). Done: `.github/workflows/`, `scripts/release.sh`.
 - [ ] **Support more models** (M): Asuswrt-Merlin firmware (more `nvram` keys, still no `/jffs` scripts); test
