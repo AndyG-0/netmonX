@@ -169,7 +169,7 @@ def shape_for(s: Series, plan: Plan, now: float) -> Shape:
     if n == "asus_router_uptime_seconds":
         boot = now - v  # live uptime: the fake router's container; earlier, a reboot a fortnight before
         return lambda t: t - boot if t >= boot else t - (boot - 14 * model.DAY)
-    if n in ("asus_router_temperature_celsius", "asus_wifi_temperature_celsius"):
+    if n == "asus_router_temperature_celsius":
         return lambda t: v - 1.5 + 3 * model.busy(t) + model.noise(key, t, 300)
     if n == "asus_router_load1":
         return lambda t: 0.15 + 1.2 * model.busy(t) + 0.3 * model.noise(key, t)

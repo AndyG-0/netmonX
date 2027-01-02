@@ -275,7 +275,7 @@ groups:
             model:
               refId: A
               instant: true
-              expr: 'sum(increase(asus_wan_ip_changes[10m]))'
+              expr: 'sum(increase(asus_wan_ip_changes_total[10m]))'
           - refId: C
             datasourceUid: __expr__
             model:
