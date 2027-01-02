@@ -145,8 +145,9 @@ services:
     profiles: ["iperf3"]
 
   # Receives results from scripts/lan-speed.sh for Prometheus. No login: anyone who can reach the port can push
-  # or delete metrics. It stays on all interfaces by default because lan-speed.sh pushes from other machines on
-  # the LAN; PUSHGATEWAY_BIND narrows it to one host address (127.0.0.1 turns LAN pushes off).
+  # or delete metrics (Prometheus keeps only netmonx_lan_speed_* with job="lan_speed"). It stays on all interfaces
+  # by default because lan-speed.sh pushes from other machines on the LAN; PUSHGATEWAY_BIND narrows it to one host
+  # address (127.0.0.1 turns LAN pushes off).
   pushgateway:
     image: prom/pushgateway:v1.11.5
     restart: unless-stopped

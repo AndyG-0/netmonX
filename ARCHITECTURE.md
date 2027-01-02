@@ -125,3 +125,5 @@ images carry no per-install settings: Grafana's entrypoint fills in URLs at star
 - `dev/fake-router` runs as root (like a real Asus login); it is a test double, published only for the edge copy.
 - `pushgateway` (iperf3 profile) accepts pushes and deletes from anyone on the LAN: `scripts/lan-speed.sh` pushes
   from other machines, so it can't be on loopback by default. `PUSHGATEWAY_BIND` narrows it to one host address.
+  Prometheus keeps only `netmonx_lan_speed_*` series with `job="lan_speed"` from it, dropping everything else
+  (including Pushgateway's own `go_*`/`process_*`/`push_*` metrics).

@@ -77,6 +77,8 @@ scrape_configs:
 
   # LAN speed test results from scripts/lan-speed.sh (COMPOSE_PROFILES=iperf3). Found by DNS, so there's
   # simply no target (not a down one) while the pushgateway isn't running.
+  # The Pushgateway has no login: keep only netmonx_lan_speed_* series for job="lan_speed" so injected
+  # metrics (and Pushgateway's own go_*/process_*/push_* metrics) are dropped before storage.
   - job_name: pushgateway
     honor_labels: true
     dns_sd_configs:
@@ -84,6 +86,13 @@ scrape_configs:
         type: A
         port: 9091
         refresh_interval: 5m
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: netmonx_lan_speed_.*
+        action: keep
+      - source_labels: [job]
+        regex: lan_speed
+        action: keep
 
   - job_name: prometheus
     static_configs:
