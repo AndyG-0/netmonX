@@ -4,9 +4,9 @@ version = "0.3.2"
 description = "Read-only SSH collector for stock Asuswrt routers, exposing Prometheus metrics"
 requires-python = ">=3.12"
 dependencies = [
-    "asyncssh==2.25.0",
+    "asyncssh==2.26.0",
     # On ARM VMs that misreport CPU features this needs OPENSSL_armcap=0 (set in the Dockerfile).
-    "cryptography==50.0.0",
+    "cryptography==50.0.2",
     "prometheus-client==0.27.0",
     "pyyaml==6.0.5",
 ]
