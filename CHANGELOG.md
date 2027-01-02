@@ -76,6 +76,9 @@ and restart the collector. Until the file exists the collector works as before a
 - `docker-compose.podman.yml` needs no files from the repository (the Prometheus image has a pasta config).
 - `scripts/release.sh` checks that the release commit has the new version before it tags.
 
+### Fixed
+- The **WAN IP address changed** alert used `asus_wan_ip_changes` instead of `asus_wan_ip_changes_total`, so it evaluated to no data and never fired.
+
 ## [0.3.2] - 2026-12-10
 
 ### Fixed
